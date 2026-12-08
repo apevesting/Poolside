@@ -31,6 +31,8 @@ Open **How it works → Open Deposit Here**, or select **Deposit Here** from **P
 
 The directory shows each pool's status and paper return. Pool details show basket allocations, balances, and Phoenix candlestick charts for each market. Choose **1H**, **24H**, or **7D** to inspect recent price action.
 
+Managers control the basket and settlement timing. Only the wallet that owns a deposit can withdraw its share. Basket returns can change the amount that wallet receives. Managers can collect remaining fees or reserve only after participant claims are cleared.
+
 ### Run a full round
 
 1. **Create a vault.** Pick up to eight Phoenix markets, choose long or short for each, and set the withdrawal fee. Choose public to list it in the directory or private to restrict deposits to invited wallets.

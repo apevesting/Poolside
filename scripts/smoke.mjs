@@ -25,14 +25,14 @@ const settlement = Buffer.alloc(2);
 settlement.writeInt16LE(1000);
 const amount = value => { const data = Buffer.alloc(8); data.writeBigUInt64LE(BigInt(value)); return data; };
 const payload = value => Buffer.from(JSON.stringify(value));
-async function submit(signer, action, data) {
+async function submit(signer, action, data, receiptOwner = signer.publicKey) {
   const keys = [
     {pubkey: signer.publicKey, isSigner: true, isWritable: true},
     {pubkey: vault, isSigner: false, isWritable: true},
     {pubkey: SystemProgram.programId, isSigner: false, isWritable: false},
   ];
   if ([1,2].includes(action)) {
-    const [receipt] = program.constructor.findProgramAddressSync([Buffer.from('stake'), vault.toBuffer(), signer.publicKey.toBuffer()], program);
+    const [receipt] = program.constructor.findProgramAddressSync([Buffer.from('stake'), vault.toBuffer(), receiptOwner.toBuffer()], program);
     keys.push({pubkey:receipt,isSigner:false,isWritable:true});
   }
   const tx = new Transaction().add(new TransactionInstruction({programId:program,keys,data:Buffer.concat([Buffer.from([action]),data])}));
@@ -41,6 +41,8 @@ async function submit(signer, action, data) {
 await submit(manager, 0, Buffer.concat([seed,Buffer.from([0]),settings,payload({name:'Test vault',strategy:'Pair trade',legs:[['SOL',1],['BTC',-1]]})]));
 await submit(manager, 1, amount(3000));
 await submit(friend, 1, amount(2000));
+await assert.rejects(submit(manager, 2, amount(2000), friend.publicKey));
+await assert.rejects(submit(manager, 6, Buffer.alloc(0)));
 await assert.rejects(submit(friend, 2, amount(3000)));
 await assert.rejects(submit(friend, 3, payload({values:[60,65000]})));
 await submit(manager, 3, payload({values:[60,65000]}));
@@ -52,6 +54,8 @@ await sendAndConfirmTransaction(rpc, new Transaction().add(SystemProgram.transfe
 })), [manager]);
 await submit(manager, 4, close);
 await assert.rejects(submit(friend, 1, amount(100)));
+await assert.rejects(submit(manager, 2, amount(0), friend.publicKey));
+await assert.rejects(submit(manager, 6, Buffer.alloc(0)));
 const before = await rpc.getBalance(vault);
 await submit(friend, 2, amount(0));
 assert.equal(before - await rpc.getBalance(vault), 2156);

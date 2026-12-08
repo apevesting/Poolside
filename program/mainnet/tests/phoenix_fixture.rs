@@ -173,6 +173,20 @@ fn private_vault_invites_and_funding_rules_run_with_phoenix() {
         accounts: refund_accounts.clone(),
         data: [vec![11], amount.to_le_bytes().to_vec()].concat(),
     };
+    let mut manager_refund = refund(1000);
+    manager_refund.accounts[0] = AccountMeta::new(manager_key, true);
+    assert!(context
+        .try_send_instructions_with_metadata(vec![manager_refund], &manager.seed)
+        .is_err());
+    let collect = Instruction {
+        program_id: program,
+        accounts: [prefix(manager_key), refund_accounts[4..].to_vec()].concat(),
+        data: vec![12],
+    };
+    assert!(context
+        .try_send_instructions_with_metadata(vec![collect], &manager.seed)
+        .is_err());
+    assert_eq!(context.token_amount(&vault_ata), 5000);
     assert!(context
         .try_send_instructions_with_metadata(vec![refund(5001)], &stranger.seed)
         .is_err());
