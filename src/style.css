@@ -49,6 +49,8 @@
 .pool-dialog>header{padding:1rem 1.3rem;border-color:var(--line)}
 .pool-dialog>header h2{font-size:1.45rem;letter-spacing:-.02em;margin:0}
 .pool-dialog>header button{background:transparent;color:var(--ink);border:0;font-size:1.45rem;line-height:1;padding:.25rem .5rem}
+.pool-header-actions{display:flex;align-items:center;gap:.8rem;flex-shrink:0}
+.pool-header-actions a{font-size:.85rem;font-weight:700;text-underline-offset:3px}
 .pool-dialog>form,.pool-dialog>#vault{padding:1.25rem}
 .pool-dialog label{display:block;font-size:.9rem;font-weight:700;margin-bottom:.75rem}
 .pool-dialog p[role="status"]{margin:.1rem 1.25rem 1rem}
