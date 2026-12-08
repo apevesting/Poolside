@@ -18,7 +18,7 @@ export function createPoolChart(root, {api, usd, address, symbols, quote}) {
   let range = choice.range ?? '24H';
   let inspected = null;
   let lastPaint = '';
-  root.innerHTML = '<h4>Market price action</h4><div class="chart-controls"><label>Market<select></select></label><div class="chart-ranges" role="group" aria-label="Chart range"></div></div><div class="chart-summary"></div><div class="chart-plot"></div><p class="chart-bar"></p>';
+  root.innerHTML = '<h3>Market price action</h3><div class="chart-controls"><label>Market<select></select></label><div class="chart-ranges" role="group" aria-label="Chart range"></div></div><div class="chart-summary"></div><div class="chart-plot"></div><p class="chart-hint">Focus the chart and use the left and right arrow keys to inspect prices.</p><p class="chart-bar" aria-live="polite"></p>';
   const select = root.querySelector('select');
   for (const market of symbolOptions) select.add(new Option(market, market));
   select.value = symbol;
@@ -96,8 +96,9 @@ export function createPoolChart(root, {api, usd, address, symbols, quote}) {
       const color = bar.close >= bar.open ? 'up' : 'down';
       return `<g class="${color}"><line x1="${center}" y1="${y(bar.high)}" x2="${center}" y2="${y(bar.low)}"/><rect x="${center - body / 2}" y="${Math.min(y(bar.open),y(bar.close))}" width="${body}" height="${Math.max(1,Math.abs(y(bar.open) - y(bar.close)))}"/></g>`;
     }).join('');
-    plot.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Recent Phoenix price candles"><g>${grid}${candles}</g><text x="${left}" y="171">${timeLabel(bars[0].time)}</text><text x="${left + chartWidth}" y="171" text-anchor="end">${timeLabel(latest.time)}</text></svg>`;
+    plot.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" tabindex="0"><g>${grid}${candles}</g><text x="${left}" y="171">${timeLabel(bars[0].time)}</text><text x="${left + chartWidth}" y="171" text-anchor="end">${timeLabel(latest.time)}</text></svg>`;
     const svg = plot.firstElementChild;
+    svg.setAttribute('aria-label', `${symbol} Phoenix price chart, ${range}. From ${timeLabel(bars[0].time)} to ${timeLabel(latest.time)}. Lowest ${usd(low)}, highest ${usd(high)}. Use left and right arrow keys to inspect candles.`);
     function describe(index) {
       if (inspected === index) return;
       inspected = index;
@@ -110,6 +111,12 @@ export function createPoolChart(root, {api, usd, address, symbols, quote}) {
       describe(Math.max(0, Math.min(bars.length - 1, Math.floor((position - left) / step))));
     };
     svg.onpointerleave = () => describe(bars.length - 1);
+    svg.onkeydown = event => {
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      event.preventDefault();
+      const direction = event.key === 'ArrowLeft' ? -1 : 1;
+      describe(Math.max(0, Math.min(bars.length - 1, (inspected ?? bars.length - 1) + direction)));
+    };
     describe(bars.length - 1);
   }
   function update() {

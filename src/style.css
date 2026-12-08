@@ -24,7 +24,7 @@
 .pool-stage.trading{background:#e0ebf9;color:#244778}
 .pool-stage.cooldown{background:#f6e8ba;color:#604918}
 .pool-detail-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:.7rem;flex-wrap:wrap}
-.pool-detail-heading h3{font-size:1.7rem;margin:.35rem 0 0}
+.pool-detail-heading h2{font-size:1.7rem;letter-spacing:-.02em;margin:.35rem 0 0}
 .pool-detail-heading small,#terms,#initial-balance{color:#4b5a72}
 .pool-balances{display:grid;grid-template-columns:1fr 1fr;gap:1rem;padding:1rem;background:var(--blue);border-radius:6px}
 .pool-balances strong{font:500 clamp(1rem,2vw,1.55rem) 'DM Mono',monospace;margin-top:.3rem;overflow-wrap:anywhere}
@@ -77,7 +77,7 @@
 .allocation-strip strong,.allocation-strip small{display:block;overflow-wrap:anywhere}
 .allocation-strip small{font-size:.78rem;margin-top:.2rem;color:#36534e}
 .manager-panel{margin:1.2rem 0 0;padding:1rem;background:#eaf4ef;border-left:4px solid #439276}
-.manager-panel h4{margin:0}
+.manager-panel h3{margin:0;font-size:1rem}
 .manager-panel p{margin:.4rem 0 .75rem}
 .secondary-button{background:transparent;color:var(--ink)}
 .secondary-button:hover{background:#dceee9}
@@ -89,7 +89,7 @@
 .featured-pool .pool-performance[data-return="gain"] strong{color:#a6e8bd}
 .featured-pool .pool-performance[data-return="loss"] strong{color:#ffb6b2}
 .pool-chart{border-block:1px solid var(--line);padding:1rem 0;margin:1rem 0}
-.pool-chart h4{margin:0 0 .6rem}
+.pool-chart h3{margin:0 0 .6rem;font-size:1rem}
 .chart-controls{display:flex;align-items:end;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
 .chart-controls label{margin:0}
 .chart-controls select{min-width:7rem}
@@ -104,6 +104,7 @@
 .chart-plot .up{fill:#217c59;stroke:#217c59}
 .chart-plot .down{fill:#b6494b;stroke:#b6494b}
 .chart-bar{font-size:.76rem;color:#36534e;margin:.45rem 0 0}
+.chart-hint{font-size:.76rem;color:#36534e;margin:.45rem 0 0}
 #directory .pool-row{grid-template-columns:minmax(0,1fr) auto minmax(6rem,auto) minmax(8rem,1fr)}
 .pool-row-return{display:flex;flex-direction:column;align-items:flex-end;text-align:right;margin:0;font-size:.68rem;color:#36534e}
 .pool-head-metrics{display:flex;flex-direction:column;align-items:flex-end;gap:.4rem}
