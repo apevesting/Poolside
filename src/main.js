@@ -45,10 +45,10 @@ let lastSignature = '';
 const $ = id => document.getElementById(id);
 
 $('app').innerHTML = `
-<div class="network-banner"><strong>SOLANA DEVNET ONLY.</strong><span>Uses test SOL. All trades simulated from devnet transaction.</span></div>
+<div class="network-banner"><strong>DEVNET DEMO</strong><span>Uses test SOL and simulated trades. No real funds are traded.</span></div>
 <header><a class="brand" href="./"><img src="/poolside.svg" alt="" width="28" height="28">Poolside</a><nav><a class="faucet" href="https://faucet.solana.com/" target="_blank" rel="noopener noreferrer">Devnet SOL faucet ↗</a><button id="open-guide" type="button" class="secondary-button">How it works</button><button id="connect">Connect wallet</button></nav></header>
 <main>
-<section class="hero"><div><h1>Pool your funds. Pick your side.</h1><p class="intro">Build a basket with friends, pool test SOL, and paper trade on live Phoenix prices.</p><a class="cta" href="#vaults">Explore pools</a></div>
+<section class="hero"><div><h1>Pool your funds. Pick your side.</h1><p class="intro">Poolside lets friends pool funds and trade a shared portfolio of long and short positions on Solana.</p><a class="cta" href="#vaults">Explore pools</a></div>
 <aside class="board"><div class="board-title"><span>Phoenix markets</span><small id="feed">Connecting</small></div><div id="quotes"></div></aside></section>
 <section id="vaults">
 <div class="directory"><div><h2>Pools</h2><p>Browse public pools, see what they’re trading, and join while deposits are open.</p></div><button id="open-create" type="button">Create pool</button></div>

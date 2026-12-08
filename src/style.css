@@ -36,7 +36,7 @@
 .pool-positions h4,.pool-positions p{margin:0 0 .35rem}
 @media(max-width:540px){#directory .pool-row{grid-template-columns:minmax(0,1fr) auto;gap:.5rem}.pool-row-balance{grid-column:1;text-align:left}}
 
-.network-banner{display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:.25rem .85rem;padding:.65rem 1rem;background:var(--ink);color:#fff;text-align:center;font-size:.875rem;line-height:1.4}.network-banner strong{color:var(--yellow)}
+.network-banner{position:sticky;top:0;z-index:10;display:flex;flex-wrap:wrap;justify-content:center;align-items:baseline;gap:.25rem .85rem;padding:.65rem 1rem;background:var(--ink);color:#fff;text-align:center;font-size:.875rem;line-height:1.4}.network-banner strong{color:var(--yellow)}
 
 
 .pool-filters{display:flex;align-items:end;gap:.75rem;flex-wrap:wrap;margin-top:1.2rem}
