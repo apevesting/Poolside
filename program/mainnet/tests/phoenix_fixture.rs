@@ -58,6 +58,7 @@ fn private_vault_invites_and_funding_rules_run_with_phoenix() {
     init.extend_from_slice(spline.as_ref());
     init.push(0);
     init.extend_from_slice(&1u64.to_le_bytes());
+    init.extend_from_slice(&10_000u16.to_le_bytes());
     init.push(1);
     let mut init_accounts = prefix(manager_key);
     init_accounts[1].is_signer = true;

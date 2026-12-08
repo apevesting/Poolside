@@ -64,6 +64,18 @@ For Railway, set `VITE_VAULT_PROGRAM_ID` and `VITE_SOLANA_RPC` on the service an
 
 Poolside's planned mainnet deposits and withdrawals use **USDC**. Phoenix converts USDC to its canonical collateral token through Ember and converts it back on withdrawal. Poolside's current mainnet contract operates in the canonical token. The USDC conversion and wallet experience still need to be wired up. [Phoenix collateral documentation](https://docs.phoenix.trade/sdk/collateral.md)
 
+### How a basket and its accounts fit together
+
+Each pool has one Poolside vault and one Phoenix trader account controlled by the vault's program-derived authority. The manager chooses up to eight different markets and a long or short direction and size for each. The vault stores that basket, and the manager sends a separate order for each market to the same Phoenix trader. Phoenix tracks the resulting positions; the basket is not a separate wallet for each market.
+
+Each participant uses their own wallet and has a separate Poolside receipt recording their shares. Deposits go into the pool's shared collateral account, not into a separate trading account for each participant. After the positions are closed and the pool settles, each participant claims their share with their own wallet.
+
+The mainnet contract records allocation targets totaling 100%, but currently opens the fixed size in base lots configured for each market. It does not yet calculate or enforce those sizes from the percentage targets. Live rebalancing is also not implemented in the mainnet contract.
+
+### USDC integration still needed
+
+The current site only supports the devnet demo and cannot accept mainnet USDC. The mainnet program accepts Phoenix's canonical collateral token, not USDC. A mainnet wallet flow must create the required token accounts, convert the depositor's USDC through Ember, and fund the vault with the resulting collateral. Withdrawals and funding refunds must return collateral to the participant and convert it back to USDC. The conversion and vault instruction sequence must be tested together, including failed conversions and Phoenix's withdrawal queue, before enabling real funds. Phoenix's full deposit and withdrawal helpers target a trader controlled by the signing authority, so they cannot simply be used as the pool flow: the pool's Phoenix authority is controlled by the program.
+
 The [mainnet instruction guide](program/mainnet/README.md) documents the separate Pinocchio program and its transaction accounts. The intended flow is:
 
 1. **Initialize and fund.** Create a vault, configure the basket, fee, cooldown, and visibility, and create the vault's collateral token account. Depositors receive shares for the collateral they contribute. Funding-phase refunds return a participant's own uncommitted collateral.

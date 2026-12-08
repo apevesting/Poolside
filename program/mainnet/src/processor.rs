@@ -62,7 +62,7 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
         }
         let config =
             Config::try_from_slice(payload).map_err(|_| ProgramError::InvalidInstructionData)?;
-        if config.markets.is_empty() || config.markets.len() > 8 {
+        if !lifecycle::valid_allocations(&config.markets) {
             return Err(ProgramError::InvalidArgument);
         }
         for (index, market) in config.markets.iter().enumerate() {

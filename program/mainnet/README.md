@@ -8,7 +8,7 @@ Each instruction begins with a one-byte tag. Its account prefix is the actor sig
 
 | Tag | Action | Payload | Accounts following the prefix |
 | --- | --- | --- | --- |
-| 0 | Initialize | Borsh: cooldown seconds u32, fee bps u16, market vector and private bool. Each market has order book key, spline key, short bool, max base lots u64. | None. Allocate a zeroed program-owned account of 1024 bytes in the same transaction. |
+| 0 | Initialize | Borsh: cooldown seconds u32, fee bps u16, market vector and private bool. Each market has order book key, spline key, short bool, max base lots u64, and allocation basis points u16. Allocations must be positive and total 10,000 (100%). | None. Allocate a zeroed program-owned account of 1024 bytes in the same transaction. |
 | 1 | Fund | Amount u64 in token base units | Receipt, source ATA, vault ATA, mint, SPL Token program, System program |
 | 2 | Register trader | None | Phoenix, log authority, vault authority, trader, System program |
 | 3 | Start trading | None | Phoenix trader account, which must be activated |
@@ -23,6 +23,8 @@ Each instruction begins with a one-byte tag. Its account prefix is the actor sig
 | 12 | Collect remaining fees | None | Vault authority, trader address, vault ATA, mint, manager's ATA, SPL Token program |
 
 Opening requires the configured size to fill in full at or within the supplied price bound. Closing uses reduce-only orders and allows smaller chunks. Settlement checks the canonical trader index and active trader buffers for remaining positions or collateral and checks the withdrawal queue. The complete Phoenix exit flow still needs fixture testing. Each depositor redeems once using the final vault balance, the original total shares, and the configured cooldown and fee.
+
+Allocation percentages are recorded and validated as targets; the program still opens the configured fixed base-lot sizes. It does not yet calculate or enforce position sizes from those percentages, so the targets must not be represented as guaranteed allocations. This changes the initialization and stored-state format; there is no migration for earlier experimental state.
 
 Deployment is pending. The current site targets devnet. Before enabling mainnet, complete the frontend integration, Phoenix delegated activation and cleanup, public/private parity, and a full Phoenix fixture run. Include no-liquidity opens, partial liquidation, queued withdrawals, and duplicate claims.
 

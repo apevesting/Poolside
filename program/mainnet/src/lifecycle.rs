@@ -35,6 +35,18 @@ pub(crate) struct Market {
     pub spline: [u8; 32],
     pub short: bool,
     pub lots: u64,
+    pub allocation_bps: u16,
+}
+
+pub(crate) fn valid_allocations(markets: &[Market]) -> bool {
+    !markets.is_empty()
+        && markets.len() <= 8
+        && markets.iter().all(|market| market.allocation_bps > 0)
+        && markets
+            .iter()
+            .map(|market| u32::from(market.allocation_bps))
+            .sum::<u32>()
+            == 10_000
 }
 
 #[derive(BorshDeserialize, BorshSerialize)]
@@ -396,6 +408,25 @@ fn verify_phoenix_exit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn allocation_targets_must_be_positive_and_total_100_percent() {
+        let market = |allocation_bps| Market {
+            orderbook: [1; 32],
+            spline: [2; 32],
+            short: false,
+            lots: 1,
+            allocation_bps,
+        };
+        assert!(valid_allocations(&[market(2500), market(7500)]));
+        assert!(!valid_allocations(&[]));
+        assert!(!valid_allocations(&[market(0), market(10_000)]));
+        assert!(!valid_allocations(&[market(5000), market(4999)]));
+        assert!(!valid_allocations(&[market(5000), market(5001)]));
+        assert!(!valid_allocations(
+            &(0..9).map(|_| market(1000)).collect::<Vec<_>>()
+        ));
+    }
 
     #[test]
     fn cooldown_and_vault_binding_gate_quotes() {
