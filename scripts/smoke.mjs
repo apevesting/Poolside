@@ -59,6 +59,9 @@ await assert.rejects(submit(friend, 2, amount(0)));
 await submit(manager, 2, amount(0));
 const state = (await rpc.getAccountInfo(vault)).data;
 assert.equal(state[32], 2);
+const entryStart = 43 + state.readUInt16LE(41);
+const entrySize = state.readUInt16LE(entryStart);
+assert.deepEqual(JSON.parse(state.subarray(entryStart + 2, entryStart + 2 + entrySize)), {values:[60,65000]});
 assert.equal(state.readBigUInt64LE(1120), 5000n);
 assert.ok(state.readBigUInt64LE(1128) > 0n);
 assert.equal(state.readBigUInt64LE(33), 0n);
@@ -80,7 +83,26 @@ await submit(friend, 2, amount(2000));
 console.log('Passed: public directory excludes private vaults, and private deposits require a manager invite.');
 
 await submit(friend, 1, amount(2000));
+const editBasket = (details, entry) => {
+  const encoded = payload(details);
+  const length = Buffer.alloc(2);
+  length.writeUInt16LE(encoded.length);
+  return Buffer.concat([length, encoded, entry ? payload(entry) : Buffer.alloc(0)]);
+};
+const fundingEdit = editBasket({name:'Private vault',legs:[['SOL',1]],w:[100]});
+await assert.rejects(submit(friend, 7, fundingEdit));
+await submit(manager, 7, fundingEdit);
 await submit(manager, 3, payload({values:[60]}));
+const rebalance = editBasket({name:'Private vault',legs:[['SOL',-1]],w:[100]}, {values:[63],checkpoint:0.05,exits:[63]});
+await assert.rejects(submit(friend, 7, rebalance));
+await submit(manager, 7, rebalance);
+const rebalanced = (await rpc.getAccountInfo(vault)).data;
+const start = 43 + rebalanced.readUInt16LE(41);
+assert.deepEqual(JSON.parse(rebalanced.subarray(43,start)).legs, [['SOL',-1]]);
+assert.deepEqual(JSON.parse(rebalanced.subarray(start+2,start+2+rebalanced.readUInt16LE(start))), {values:[63],checkpoint:0.05,exits:[63]});
+console.log('Passed: manager-only basket edits and live rebalance checkpoint.');
+
 await submit(manager, 4, Buffer.concat([Buffer.alloc(2), payload({values:[60]})]));
-await assert.rejects(submit(friend, 2, amount(0)), /custom program error: 0x1/);
-console.log('Passed: the on-chain cooldown blocks early withdrawals.');
+await assert.rejects(submit(manager, 7, fundingEdit));
+await submit(friend, 2, amount(0));
+console.log('Passed: immediate withdrawal on a vault created with legacy cooldown bytes.');

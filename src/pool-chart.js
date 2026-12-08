@@ -1,0 +1,122 @@
+const ranges = {
+  '1H': {hours: 1, interval: '1m'},
+  '24H': {hours: 24, interval: '15m'},
+  '7D': {hours: 168, interval: '1h'},
+};
+const cache = new Map();
+const choices = new Map();
+const clean = bar => [bar.time, bar.open, bar.high, bar.low, bar.close].every(Number.isFinite)
+  && bar.low > 0 && bar.low <= Math.min(bar.open, bar.close)
+  && bar.high >= Math.max(bar.open, bar.close);
+const timeLabel = time => new Date(time).toLocaleString([], {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+
+export function createPoolChart(root, {api, usd, address, symbols, quote}) {
+  const symbolOptions = [...new Set(symbols)];
+  const choice = choices.get(address) ?? {};
+  let symbol = symbolOptions.includes(choice.symbol) ? choice.symbol : symbolOptions[0];
+  if (!symbol) return;
+  let range = choice.range ?? '24H';
+  let inspected = null;
+  let lastPaint = '';
+  root.innerHTML = '<h4>Market price action</h4><div class="chart-controls"><label>Market<select></select></label><div class="chart-ranges" role="group" aria-label="Chart range"></div></div><div class="chart-summary"></div><div class="chart-plot"></div><p class="chart-bar"></p>';
+  const select = root.querySelector('select');
+  for (const market of symbolOptions) select.add(new Option(market, market));
+  select.value = symbol;
+  const buttons = Object.keys(ranges).map(label => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.textContent = label;
+    button.onclick = () => { range = label; change(); };
+    root.querySelector('.chart-ranges').append(button);
+    return button;
+  });
+  select.onchange = () => { symbol = select.value; change(); };
+  const summary = root.querySelector('.chart-summary');
+  const plot = root.querySelector('.chart-plot');
+  const barLabel = root.querySelector('.chart-bar');
+  const key = () => symbol + ':' + range;
+  function change() {
+    choices.set(address, {symbol, range});
+    inspected = null;
+    lastPaint = '';
+    update();
+  }
+  function load() {
+    const id = key();
+    const existing = cache.get(id);
+    if (existing?.pending || Date.now() - (existing?.requested ?? 0) < 30000) return;
+    const state = {bars:existing?.bars, requested:Date.now(), pending:true};
+    cache.set(id, state);
+    const {hours, interval} = ranges[range];
+    const now = Date.now();
+    const params = new URLSearchParams({timeframe:interval, from:String(now - hours * 3600000), to:String(now)});
+    fetch(api + '/v1/candles_v2/' + encodeURIComponent(symbol) + '?' + params, {signal:AbortSignal.timeout(8000)})
+      .then(response => {
+        if (!response.ok) throw new Error('Price history unavailable');
+        return response.json();
+      })
+      .then(data => { state.bars = (data.bars ?? []).filter(clean).sort((a,b) => a.time - b.time); })
+      .catch(() => { state.failed = true; })
+      .finally(() => { state.pending = false; if (root.isConnected && key() === id) paint(); });
+  }
+  function paint() {
+    for (const button of buttons) button.setAttribute('aria-pressed', String(button.textContent === range));
+    const state = cache.get(key());
+    const bars = state?.bars ?? [];
+    const latest = bars.at(-1);
+    const live = quote(symbol);
+    const current = live?.value ?? latest?.close;
+    const change = latest && bars.length > 1 ? 100 * (latest.close / bars[0].open - 1) : null;
+    summary.textContent = current ? usd(current) + (live ? ' · Phoenix ' + (live.source === 'mid' ? 'midpoint' : 'mark') : ' · Last candle close') : 'Quote unavailable';
+    if (change !== null) summary.textContent += ' · ' + (change >= 0 ? '+' : '') + change.toFixed(2) + '% across displayed candles';
+    const paintKey = key() + ':' + (state?.requested ?? 0) + ':' + (state?.pending ?? false);
+    if (lastPaint === paintKey) return;
+    lastPaint = paintKey;
+    inspected = null;
+    if (!bars.length) {
+      plot.textContent = state?.failed ? 'Recent price action is unavailable. Retrying automatically.'
+        : state?.pending ? 'Loading Phoenix candles…' : 'No trades in this range. Try a longer range.';
+      barLabel.textContent = '';
+      return;
+    }
+    const width = 560, height = 180, left = 8, chartWidth = 468, top = 10, chartHeight = 140;
+    const low = Math.min(...bars.map(b => b.low));
+    const high = Math.max(...bars.map(b => b.high));
+    const padding = Math.max((high - low) * .08, high * .0001);
+    const lower = low - padding, upper = high + padding;
+    const y = price => top + chartHeight * (upper - price) / (upper - lower);
+    const step = chartWidth / bars.length;
+    const x = i => left + (i + .5) * step;
+    const grid = [0, .5, 1].map(ratio => {
+      const tick = upper - ratio * (upper - lower);
+      return `<line class="chart-grid" x1="${left}" y1="${y(tick)}" x2="${left + chartWidth}" y2="${y(tick)}"/><text x="${left + chartWidth + 6}" y="${y(tick) + 4}">${usd(tick)}</text>`;
+    }).join('');
+    const candles = bars.map((bar, i) => {
+      const center = x(i), body = Math.max(1, Math.min(10, step * .6));
+      const color = bar.close >= bar.open ? 'up' : 'down';
+      return `<g class="${color}"><line x1="${center}" y1="${y(bar.high)}" x2="${center}" y2="${y(bar.low)}"/><rect x="${center - body / 2}" y="${Math.min(y(bar.open),y(bar.close))}" width="${body}" height="${Math.max(1,Math.abs(y(bar.open) - y(bar.close)))}"/></g>`;
+    }).join('');
+    plot.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Recent Phoenix price candles"><g>${grid}${candles}</g><text x="${left}" y="171">${timeLabel(bars[0].time)}</text><text x="${left + chartWidth}" y="171" text-anchor="end">${timeLabel(latest.time)}</text></svg>`;
+    const svg = plot.firstElementChild;
+    function describe(index) {
+      if (inspected === index) return;
+      inspected = index;
+      const bar = bars[index];
+      barLabel.textContent = timeLabel(bar.time) + ' · Open ' + usd(bar.open) + ' · High ' + usd(bar.high) + ' · Low ' + usd(bar.low) + ' · Close ' + usd(bar.close);
+    }
+    svg.onpointermove = event => {
+      const bounds = svg.getBoundingClientRect();
+      const position = (event.clientX - bounds.left) * width / bounds.width;
+      describe(Math.max(0, Math.min(bars.length - 1, Math.floor((position - left) / step))));
+    };
+    svg.onpointerleave = () => describe(bars.length - 1);
+    describe(bars.length - 1);
+  }
+  function update() {
+    if (!root.isConnected) return;
+    load();
+    paint();
+  }
+  update();
+  return update;
+}

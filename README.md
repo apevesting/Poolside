@@ -25,13 +25,23 @@ npm run dev
 
 Open the URL Vite prints. The example environment points to the [deployed devnet program](https://explorer.solana.com/address/2MFPb2625NbMZZn2e4HjCkY8R86WpXrWeTuP27P5KMuH?cluster=devnet). Use the [Solana faucet](https://faucet.solana.com/) to fund both demo wallets.
 
-1. **Create a vault.** Pick up to eight Phoenix markets, choose long or short for each, and set the withdrawal fee and cooldown. Choose public to list it in the directory or private to restrict deposits to invited wallets.
+### Try a deposit first
+
+Open **How it works → Open Deposit Here**, or select **Deposit Here** from **Pools**. The public test pool holds an equally weighted long basket of BTC, SPY, SPCX (SpaceX), and ANT. Connect a devnet wallet, enter an amount, and sign the deposit. While the pool is accepting deposits, you can withdraw your test SOL. Use a fresh pool for the full trading and settlement walkthrough so this one remains available for deposits.
+
+The directory shows each pool's status and paper return. Pool details show basket allocations, balances, and Phoenix candlestick charts for each market. Choose **1H**, **24H**, or **7D** to inspect recent price action.
+
+### Run a full round
+
+1. **Create a vault.** Pick up to eight Phoenix markets, choose long or short for each, and set the withdrawal fee. Choose public to list it in the directory or private to restrict deposits to invited wallets.
 2. **Pool test SOL.** Share the vault link with a second wallet. Each participant signs their own deposit. In a private vault, the manager must invite the second wallet first.
 3. **Open the basket.** The app samples Phoenix's best ask for longs and best bid for shorts. The devnet transaction records estimated entry prices, the starting pool balance, and the opening time. Deposits close when the basket opens.
 4. **Close and settle.** The app estimates exits using the opposite side of the order book. The manager submits the simulated return. If it is positive, use **Fund payouts** to add test SOL to the payout reserve before closing.
-5. **Redeem.** After the cooldown, each participant selects **Withdraw settlement**. The contract pays the deposit adjusted for the simulated return and configured fee. The app links to each transaction on Solana Explorer.
+5. **Redeem.** Once the pool settles, each participant selects **Withdraw settlement**. The contract pays the deposit adjusted for the simulated return and configured fee. The app links to each transaction on Solana Explorer.
 
-The simulation uses equal weights and simple price returns, capped at ±100%.
+Allocations start evenly split and can be changed in whole percentages totaling 100%. Only the manager can edit an unsettled basket. Rebalancing a live paper basket carries its cumulative return forward and locks new entry prices. Returns are capped at ±100%.
+
+While deposits are open, the pool shows an indicative paper return using Phoenix prices. New baskets save the creation quotes when available. Existing baskets without saved prices preview from the first quote in the current session. Starting the round locks execution-side quotes and begins the return used for settlement.
 
 ## Deploy your own devnet program
 
@@ -58,6 +68,10 @@ The [mainnet instruction guide](program/mainnet/README.md) documents the separat
 
 The contract builds and the local Phoenix fixture tests cover private vault creation, invites, deposit authorization, deposits, and funding refunds. Unit tests cover payouts and cooldowns. Before a mainnet launch, finish frontend wiring and Phoenix-authorized activation, then verify opening, closing, queued withdrawals, settlement, and redemption in one fixture run.
 
+## Demo video outline
+
+Record one short pitch and screen demo. Start with the idea in one sentence: friends can pool funds and run a shared long/short basket. Then show a manager building a basket, a second wallet depositing, live Phoenix prices and the paper return, and the settlement withdrawal. Open one Solana Explorer receipt to show the devnet transaction. End with what the mainnet integration still needs.
+
 ## Reproduce the checks
 
 ```sh
@@ -78,6 +92,6 @@ COPYFILE_DISABLE=1 solana-test-validator --ledger /tmp/poolside-test \
 node scripts/smoke.mjs
 ```
 
-The smoke test checks two-wallet funding and redemption, private access, fee handling, and early withdrawal rejection. Both programs use [Pinocchio](https://github.com/anza-xyz/pinocchio). See [Phoenix's on-chain integration guide](https://docs.phoenix.trade/sdk/on-chain-programs.md) for Rise account and instruction details.
+The smoke test checks two-wallet funding and redemption, private access, fee handling, manager-only rebalancing, saved entry prices, and immediate redemption after settlement. Both programs use [Pinocchio](https://github.com/anza-xyz/pinocchio). See [Phoenix's on-chain integration guide](https://docs.phoenix.trade/sdk/on-chain-programs.md) for Rise account and instruction details.
 
 [MIT license](LICENSE)

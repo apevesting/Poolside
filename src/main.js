@@ -4,6 +4,7 @@ import { SolanaSignTransaction, SolanaSignAndSendTransaction } from '@solana/wal
 import bs58 from 'bs58';
 import { Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { Buffer } from 'buffer';
+import { createPoolChart } from './pool-chart.js';
 import './style.css';
 globalThis.Buffer ??= Buffer;
 
@@ -14,9 +15,22 @@ const wallets = getWallets();
 const devnetGenesis = 'EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG';
 let activeWallet, activeAccount, stopWalletEvents;
 const featured = ['SOL', 'BTC', 'ETH'];
+const practicePool = '5s2tQY9yPNPuYd9KcRdKp3tt1nQ7CGRsWaHcr7buhUep';
+const featuredPool = '78s1nngHRcc3H6zZ2mQeTRZtnYdNs2xNqJ5WUfpquibv';
+const previewEntries = new Map();
+let featuredPerformance;
+const listedPerformance = new Map();
+const archivedDemoPools = new Set([
+  '6mAnALtKeAnArAkd6b7kfYVifXL6kvNXWQL8obpFXk3G',
+  '7UV1thvQMKxTpvMRTowC3MeTQDPzLaoffchurGf3PeUy',
+  'JCSUaqZNRx5Wvy1XBuxFCL3vv2mtMdjWv1E5WwjuHZYE',
+]);
 const basket = new Map();
+const weights = new Map();
+let editingPool = null;
 const markets = new Map();
 const prices = new Map();
+let updatePoolChart;
 const books = new Map();
 const subscribedBooks = new Set();
 const vaultSize = 1136;
@@ -31,12 +45,28 @@ let lastSignature = '';
 const $ = id => document.getElementById(id);
 
 $('app').innerHTML = `
-<header><div class="actions"><a class="brand" href="./"><img src="/poolside.svg" alt="" width="28" height="28">Poolside</a><span class="badge">Devnet</span></div><nav><a class="faucet" href="https://faucet.solana.com/" target="_blank" rel="noopener noreferrer">Devnet SOL faucet ↗</a><button id="connect">Connect wallet</button></nav></header>
+<div class="network-banner"><strong>SOLANA DEVNET ONLY.</strong><span>Uses test SOL. All trades simulated from devnet transaction.</span></div>
+<header><a class="brand" href="./"><img src="/poolside.svg" alt="" width="28" height="28">Poolside</a><nav><a class="faucet" href="https://faucet.solana.com/" target="_blank" rel="noopener noreferrer">Devnet SOL faucet ↗</a><button id="open-guide" type="button" class="secondary-button">How it works</button><button id="connect">Connect wallet</button></nav></header>
 <main>
-<section class="hero"><div><h1>Pool your funds. Pick your side.</h1><p class="intro">Build a basket with friends, pool test SOL, and paper trade on live Phoenix prices.</p><a class="cta" href="#vaults">Explore vaults</a></div>
+<section class="hero"><div><h1>Pool your funds. Pick your side.</h1><p class="intro">Build a basket with friends, pool test SOL, and paper trade on live Phoenix prices.</p><a class="cta" href="#vaults">Explore pools</a></div>
 <aside class="board"><div class="board-title"><span>Phoenix markets</span><small id="feed">Connecting</small></div><div id="quotes"></div></aside></section>
-<section id="vaults"><div class="directory"><h2>Public vaults</h2><button id="reload-directory">Refresh</button></div><div id="directory"></div><div class="workspace"><form id="create"><h3>Create a vault</h3><label>Vault name<input name="name" maxlength="32" required></label><label>Visibility<select name="visibility"><option value="0">Public</option><option value="1">Private · invited wallets only</option></select></label><div class="vault-settings"><label>Cooldown (minutes)<input name="cooldown" type="number" min="0" max="43200" step="1" value="5" required></label><label>Withdrawal fee (%)<input name="fee" type="number" min="0" max="10" step="0.01" value="0" required></label></div><fieldset><legend>Basket</legend><label>Search Phoenix markets<input id="market-search" placeholder="Symbol, name, or asset class" autocomplete="off"></label><div id="market-results"></div><ul id="basket-list"></ul></fieldset><button>Create vault</button></form>
-<div class="panel"><form id="load"><h3>Open a vault</h3><label>Vault address<input name="address" placeholder="Paste a vault address" required></label><button>Load vault</button></form><div id="vault"></div></div></div><p id="status" role="status" aria-live="polite"></p><div id="receipt"></div></section></main>
+<section id="vaults">
+<div class="directory"><div><h2>Pools</h2><p>Browse public pools, see what they’re trading, and join while deposits are open.</p></div><button id="open-create" type="button">Create pool</button></div>
+<div id="featured-pool"></div><div class="pool-filters"><label>Search pools<input id="pool-search" type="search" placeholder="Name or market"></label><label>Status<select id="pool-filter"><option value="all">All statuses</option><option value="funding">Accepting deposits</option><option value="trading">Trading</option><option value="settled">Settled</option></select></label><button id="reload-directory" type="button">Refresh</button></div>
+<div id="directory" aria-live="polite"></div><p id="pool-filter-empty" hidden>No pools match these filters.</p>
+<p id="status" role="status"></p><div id="receipt"></div></section></main>
+<dialog id="create-dialog" class="pool-dialog" aria-labelledby="create-title"><header><h2 id="create-title">Create a pool</h2><form method="dialog"><button aria-label="Close create pool">×</button></form></header><form id="create"><label>Pool name<input name="name" maxlength="32" required></label><label>Visibility<select name="visibility"><option value="0">Public</option><option value="1">Private · invited wallets only</option></select></label><div class="vault-settings"><label>Withdrawal fee (%)<input name="fee" type="number" min="0" max="10" step="0.01" value="0" required></label></div><fieldset><legend>Basket</legend><label>Search Phoenix markets<input id="market-search" placeholder="Symbol, name, or asset class" autocomplete="off"></label><div id="market-results"></div><ul id="basket-list"></ul><p id="allocation-total"></p></fieldset><button type="submit">Create pool</button></form><p id="create-status" role="status"></p><div class="dialog-receipt" id="create-receipt"></div></dialog>
+<dialog id="details-dialog" class="pool-dialog" aria-label="Pool details"><header><strong>Pool details</strong><form method="dialog"><button aria-label="Close pool details">×</button></form></header><div id="vault"></div><p id="details-status" role="status"></p><div class="dialog-receipt" id="details-receipt"></div></dialog>
+<dialog id="guide-dialog" class="pool-dialog" aria-labelledby="guide-title"><header><h2 id="guide-title">How Poolside works</h2><form method="dialog"><button aria-label="Close guide">×</button></form></header><div class="pool-guide">
+<p>Poolside uses test SOL on Solana devnet and simulates trades with live Phoenix prices.</p>
+<ol>
+<li><strong>Join a pool.</strong> Connect a devnet wallet, choose a pool accepting deposits, and deposit test SOL.</li>
+<li><strong>Follow the basket.</strong> Check the market charts and paper return in pool details. While deposits are open, the return is a preview.</li>
+<li><strong>Withdraw.</strong> You can take back your deposit while the pool is funding. Once trading starts, wait for the manager to settle, then claim your share.</li>
+</ol>
+<p><strong>Managing a pool?</strong> Pick long and short markets, set allocations totaling 100%, then share the pool link. Starting paper trading locks entry prices and closes deposits.</p>
+<button id="open-practice-pool" type="button">Open Deposit Here</button>
+</div></dialog>
 <dialog id="wallet-dialog" aria-labelledby="wallet-title"><h2 id="wallet-title">Connect a devnet wallet</h2><div id="wallet-options"></div><form method="dialog"><button>Cancel</button></form></dialog><footer><strong class="brand"><img src="/poolside.svg" alt="" width="28" height="28">Poolside</strong><span>Devnet SOL deposits. Paper trades at Phoenix prices.</span></footer>`;
 
 function fresh(symbol) {
@@ -51,7 +81,13 @@ function executionQuote(symbol, side) {
 }
 function syncBooks() {
   if (marketSocket?.readyState !== WebSocket.OPEN) return;
-  const wanted = new Set([...basket.keys(), ...(vault?.details.legs.map(([symbol]) => symbol) ?? [])]);
+  const wanted = new Set([...basket.keys(), ...(vault?.details.legs.map(([symbol]) => symbol) ?? []), ...(featuredPerformance?.details.legs.map(([symbol]) => symbol) ?? [])]);
+  for (const {pool} of listedPerformance.values()) {
+    if (!pool.open) continue;
+    for (const [symbol] of pool.details.legs) {
+      if (wanted.size < 24) wanted.add(symbol);
+    }
+  }
   const send = (type, coin) => marketSocket.send(JSON.stringify({type, subscription:{channel:'l2Book',coin}}));
   for (const symbol of subscribedBooks) {
     if (wanted.has(symbol)) continue;
@@ -87,6 +123,7 @@ function updateMarkets() {
   const live = featured.map(fresh).filter(Boolean);
   $('feed').textContent = live.some(q => q.source === 'mid') ? '● Live mids' : live.length ? 'REST marks' : 'Waiting for prices';
   updatePnl();
+  if ($('details-dialog').open) updatePoolChart?.();
   updateEntryEstimates();
 }
 function record(symbol, value, source, slot) {
@@ -96,7 +133,12 @@ function record(symbol, value, source, slot) {
   prices.set(symbol, {value, source, slot, time: Date.now()});
 }
 async function rest() {
-  await Promise.allSettled([...new Set([...featured, ...basket.keys(), ...(vault?.details.legs.map(([symbol]) => symbol) ?? [])])].filter(symbol => fresh(symbol)?.source !== 'mid').map(async symbol => {
+  const symbols = new Set([...featured, ...basket.keys(), ...(vault?.details.legs.map(([symbol]) => symbol) ?? []), ...(featuredPerformance?.details.legs.map(([symbol]) => symbol) ?? [])]);
+  for (const {pool} of listedPerformance.values()) {
+    if (pool.open || pool.settled) continue;
+    for (const [symbol] of pool.details.legs) if (symbols.size < 16) symbols.add(symbol);
+  }
+  await Promise.allSettled([...symbols].filter(symbol => fresh(symbol)?.source !== 'mid').map(async symbol => {
     const response = await fetch(api + '/v1/market/' + symbol + '/mark-price', {signal: AbortSignal.timeout(8000)});
     if (!response.ok) return;
     const data = await response.json();
@@ -136,7 +178,11 @@ function stream() {
   };
 }
 
-function status(message) { $('status').textContent = message; }
+function status(message) {
+  $('status').textContent = message;
+  $('create-status').textContent = message;
+  $('details-status').textContent = message;
+}
 async function run(task) {
   if (busy) return;
   busy = true;
@@ -253,6 +299,8 @@ function showReceipt() {
   link.rel = 'noopener';
   link.textContent = 'View transaction on Solana Explorer ↗';
   $('receipt').replaceChildren(link);
+  $('create-receipt').replaceChildren(link.cloneNode(true));
+  $('details-receipt').replaceChildren(link.cloneNode(true));
 }
 function readJson(data) { return JSON.parse(decoder.decode(data)); }
 async function refresh() {
@@ -266,9 +314,7 @@ async function refresh() {
     manager: new PublicKey(data.subarray(0,32)),
     open: data[32] === 1,
     settled: data[32] === 2,
-    cooldown: Number(data.readBigUInt64LE(1100)),
     fee: data.readUInt16LE(1108),
-    unlock: Number(data.readBigUInt64LE(1110)) * 1000,
     performance: data.readInt16LE(1118),
     initialTotal: data.readBigUInt64LE(1120),
     openedAt: Number(data.readBigUInt64LE(1128)) * 1000,
@@ -296,40 +342,109 @@ async function load(address) {
   const url = new URL(location.href);
   url.searchParams.set('vault', selected.toBase58());
   history.replaceState(null, '', url);
+  if (!$('details-dialog').open) $('details-dialog').showModal();
+  updatePoolChart?.();
+}
+function allocation(details, index) {
+  return details.w ? details.w[index] / 100 : 1 / details.legs.length;
+}
+function paperReturn(pool, prices) {
+  const change = pool.details.legs.reduce((sum, [, side], index) =>
+    sum + allocation(pool.details, index) * side * (prices[index] / pool.entry.values[index] - 1), 0);
+  const equity = Math.max(0, 1 + (pool.entry.checkpoint ?? 0));
+  return Math.min(1, equity * Math.max(0, 1 + change) - 1);
+}
+function equalWeights() {
+  weights.clear();
+  if (!basket.size) return;
+  const base = Math.floor(100 / basket.size);
+  [...basket.keys()].forEach((symbol, index) => weights.set(symbol, base + (index < 100 % basket.size ? 1 : 0)));
+}
+function updateAllocation() {
+  const sum = [...weights.values()].reduce((total, value) => total + value, 0);
+  $('allocation-total').textContent = basket.size ? `${sum}% allocated · must equal 100%` : '';
+}
+
+function renderPerformance(target, pool, address, contribution = 0n) {
+  if (!target || !pool) return;
+  const preview = !pool.open && !pool.settled;
+  let returns = pool.performance / 10000;
+  let label = 'paper return at settlement';
+  if (!pool.settled) {
+    const current = pool.details.legs.map(([symbol, side]) => preview ? fresh(symbol)?.value : executionQuote(symbol, -side));
+    if (!current.every(value => Number.isFinite(value) && value > 0)) {
+      target.textContent = 'Waiting for Phoenix quotes';
+      target.removeAttribute('data-return');
+      return;
+    }
+    if (preview) {
+      const fingerprint = JSON.stringify([address, pool.details.legs, pool.details.w]);
+      if (!previewEntries.has(fingerprint)) previewEntries.set(fingerprint, current);
+      const hasCreationPrices = pool.details.preview?.length === current.length && pool.details.preview.every(value => Number.isFinite(value) && value > 0);
+      const values = hasCreationPrices ? pool.details.preview : previewEntries.get(fingerprint);
+      returns = paperReturn({...pool, entry:{values}}, current);
+      label = hasCreationPrices ? 'paper preview since basket setup' : 'paper preview since first quote this session';
+    } else {
+      if (!pool.entry?.values) {
+        target.textContent = 'Entry prices unavailable';
+        return;
+      }
+      returns = paperReturn(pool, current);
+      label = 'live paper return since entry';
+    }
+  }
+  const percent = (returns >= 0 ? '+' : '') + (returns * 100).toFixed(2) + '%';
+  target.replaceChildren();
+  const value = document.createElement('strong');
+  value.textContent = percent;
+  target.append(value, ' ' + label);
+  target.dataset.return = returns < 0 ? 'loss' : returns > 0 ? 'gain' : 'flat';
+  if (pool.open && contribution > 0n) {
+    target.append(' · Your paper gain/loss: ' + format(Number(contribution) / 1e9 * returns) + ' test SOL');
+  }
 }
 function updatePnl() {
-  const target = $('pnl');
-  if (!target || !vault?.entry) return;
-  const exit = vault.open ? vault.details.legs.map(([symbol, side]) => executionQuote(symbol, -side)) : vault.exit?.values;
-  if (!exit?.every(Number.isFinite)) { target.textContent = 'Waiting for Phoenix prices'; return; }
-  const legs = vault.details.legs;
-  const returns = vault.settled ? vault.performance / 10000 : legs.reduce((sum, [,side], index) => sum + side * (exit[index] / vault.entry.values[index] - 1), 0) / legs.length;
-  const percent = (returns >= 0 ? '+' : '') + (returns * 100).toFixed(2) + '%';
-  target.textContent = percent + (vault.open ? ' paper return so far' : ' paper return at close');
-  if (vault.open && deposit > 0n) {
-    target.textContent += ' · Your paper gain/loss: ' + format(Number(deposit) / 1e9 * returns) + ' test SOL';
-  }
+  renderPerformance($('pnl'), vault, selected?.toBase58(), deposit);
+  renderPerformance($('featured-performance'), featuredPerformance, featuredPool);
+  for (const [address, {target, pool}] of listedPerformance) renderPerformance(target, pool, address);
+}
+function poolStage(open, settled) {
+  if (settled) return {label:'Settled', kind:'settled'};
+  return open ? {label:'Trading', kind:'trading'} : {label:'Accepting deposits', kind:'funding'};
 }
 function renderVault() {
   const target = $('vault');
   const owner = user?.equals(vault.manager);
   const redeemable = vault.settled && deposit > 0n;
+  const stage = poolStage(vault.open, vault.settled);
+  const funding = !vault.open && !vault.settled;
+  const canDeposit = funding && (!vault.private || owner || vault.invited);
+  const canWithdraw = funding && deposit > 0n;
+  const canFundReserve = owner && !vault.settled;
+  const depositStatus = vault.settled
+    ? 'This round is complete. Deposits are closed.'
+    : vault.open
+      ? 'Deposits are paused while the basket is trading.'
+      : !canDeposit ? 'This pool accepts deposits from invited wallets.' : '';
   const gross = deposit * BigInt(10000 + vault.performance) / 10000n;
   const payout = gross - gross * BigInt(vault.fee) / 10000n;
-  target.innerHTML = `<hr><h3 id="vault-name"></h3><small>${vault.private ? 'Private · invited wallets only' : 'Public'}</small><p id="vault-legs"></p><p><strong id="vault-total"></strong> test SOL pooled · <span id="vault-share"></span> yours</p>
-  <div class="actions"><button id="share">Copy invite link</button><button id="refresh">Refresh vault</button><a id="address" target="_blank" rel="noopener">Explorer ↗</a></div>
-  <p id="terms"></p>${vault.entry ? '<p id="initial-balance"></p><ul id="entry-log"></ul>' : ''}<form id="fund"><label>Amount in devnet SOL<input name="amount" type="number" min="0.000000001" step="0.000000001" required></label><div class="actions"><button value="1" ${vault.open || vault.settled || (vault.private && !vault.invited && !user?.equals(vault.manager)) ? 'disabled' : ''}>Deposit</button><button value="2" ${vault.open || vault.settled ? 'disabled' : ''}>Withdraw</button>${owner && !vault.settled ? '<button value="7">Fund payouts</button>' : ''}</div></form>
+  target.innerHTML = `<div class="pool-detail-heading"><div><small>${vault.private ? 'Private pool' : 'Public pool'}</small><h3 id="vault-name"></h3></div><div class="pool-head-metrics"><span class="pool-stage ${stage.kind}">${stage.label}</span><p id="pnl" class="pool-performance pool-head-return"></p></div></div>
+  <div class="allocation" id="vault-legs" aria-label="Basket allocations"></div>
+  <div class="pool-balances"><div><small>Pooled · test SOL</small><strong id="vault-total"></strong></div><div><small>Your deposit · test SOL</small><strong id="vault-share"></strong></div></div>
+  <div class="pool-tools actions"><button id="share">Copy invite link</button><button id="refresh">Refresh</button><a id="address" target="_blank" rel="noopener">Explorer ↗</a></div>
+  ${depositStatus ? `<p class="pool-notice">${depositStatus}</p>` : ''}<p id="terms"></p>
+  ${vault.entry ? '<div class="pool-positions"><h4>Paper positions</h4><p id="initial-balance"></p><ul id="entry-log"></ul></div>' : ''}
+  ${canDeposit || canWithdraw || canFundReserve ? `<form id="fund"><label>Amount in devnet SOL<input name="amount" type="number" min="0.000000001" step="0.000000001" required></label><div class="actions">${canDeposit ? '<button value="1">Deposit</button>' : ''}${canWithdraw ? '<button value="2">Withdraw</button>' : ''}${canFundReserve ? '<button value="7">Fund payouts</button>' : ''}</div></form>` : ''}
   ${vault.private && user?.equals(vault.manager) ? '<form id="invite-wallet"><label>Invite a wallet<input name="wallet" required></label><button>Allow wallet</button></form>' : ''}
-  <p id="pnl"></p>
-  ${owner && !vault.settled ? `<button id="position">${vault.open ? 'Close paper basket' : 'Open paper basket'}</button>` : ''}
+  <section id="pool-chart" class="pool-chart"></section>
+  ${owner && !vault.settled ? `<section class="manager-panel"><h4>Manage pool</h4><p>${vault.open ? 'Edit the basket to rebalance, or settle to let depositors withdraw.' : 'Keep accepting deposits or start paper trading. Starting closes deposits.'}</p><div class="actions"><button id="edit-basket" class="secondary-button">Edit basket</button><button id="position" ${funding && vault.total === 0n ? 'disabled' : ''}>${vault.open ? 'Settle pool' : 'Start paper trading'}</button></div></section>` : ''}
   ${redeemable ? '<button id="redeem">Withdraw settlement</button><p id="payout"></p>' : ''}
   ${owner && vault.total === 0n && vault.reserve > 0 ? '<button id="sweep">Withdraw reserve and fees</button>' : ''}`;
-  $('terms').textContent = (vault.cooldown / 60) + ' min cooldown · ' + (vault.fee / 100) + '% withdrawal fee'
-    + (vault.settled ? ' · Unlocks ' + new Date(vault.unlock).toLocaleString() : ' · ' + format(vault.reserve / 1e9) + ' test SOL payout reserve');
+  $('terms').textContent = (vault.fee / 100) + '% withdrawal fee'
+    + (vault.settled ? ' · Withdrawals available' : ' · ' + format(vault.reserve / 1e9) + ' test SOL payout reserve');
   if ($('redeem')) {
     $('payout').textContent = 'Your payout: ' + format(Number(payout) / 1e9) + ' test SOL after fees';
     $('redeem').onclick = () => run(async () => {
-      if (Date.now() < vault.unlock) throw new Error('The withdrawal cooldown is still active.');
       await transact(selected, 2, Buffer.alloc(8), true);
       await refresh();
     });
@@ -339,13 +454,34 @@ function renderVault() {
     await refresh();
   });
   $('vault-name').textContent = vault.details.name;
+  updatePoolChart = createPoolChart($('pool-chart'), {
+    api, usd, address:selected.toBase58(), symbols:vault.details.legs.map(([symbol]) => symbol),
+    quote: symbol => $('details-dialog').open ? fresh(symbol) : null,
+  });
+  if ($('edit-basket')) $('edit-basket').onclick = () => {
+    editingPool = selected.toBase58();
+    basket.clear();
+    vault.details.legs.forEach(([symbol, side]) => basket.set(symbol, side));
+    equalWeights();
+    if (vault.details.w) vault.details.legs.forEach(([symbol], index) => weights.set(symbol, vault.details.w[index]));
+    const form = $('create');
+    form.elements.name.value = vault.details.name;
+    form.elements.name.readOnly = true;
+    form.elements.visibility.disabled = true;
+    form.elements.fee.disabled = true;
+    $('create-title').textContent = 'Edit basket';
+    form.querySelector('button[type="submit"]').textContent = 'Save basket';
+    $('create-status').textContent = vault.open ? 'Saving closes the existing paper positions and locks new entries. Gains and losses carry forward.' : '';
+    renderBasket();
+    $('create-dialog').showModal();
+  };
   if (vault.entry) {
     $('initial-balance').textContent = 'Opened with ' + format(Number(vault.initialTotal) / 1e9) + ' test SOL on ' + new Date(vault.openedAt).toLocaleString();
     $('entry-log').replaceChildren(...vault.details.legs.map(([symbol, side], index) => {
       const row = document.createElement('li');
-      const allocation = Number(vault.initialTotal) / 1e9 / vault.details.legs.length;
+      const allocated = Number(vault.initialTotal) / 1e9 * Math.max(0, 1 + (vault.entry.checkpoint ?? 0)) * allocation(vault.details, index);
       const exit = vault.exit ? ' → ' + usd(vault.exit.values[index]) : '';
-      row.textContent = (side === 1 ? 'Long ' : 'Short ') + symbol + ' · ' + usd(vault.entry.values[index]) + exit + ' · ' + format(allocation) + ' test SOL allocated';
+      row.textContent = (side === 1 ? 'Long ' : 'Short ') + symbol + ' · ' + usd(vault.entry.values[index]) + exit + ' · ' + format(allocated) + ' test SOL allocated';
       return row;
     }));
   }
@@ -357,13 +493,13 @@ function renderVault() {
       await refresh();
     });
   };
-  $('vault-legs').textContent = vault.details.legs.map(([symbol,side]) => (side === 1 ? 'Long ' : 'Short ') + symbol).join(' / ');
+  $('vault-legs').replaceChildren(allocationStrip(vault.details));
   $('vault-total').textContent = format(Number(vault.total) / 1e9);
   $('vault-share').textContent = format(Number(deposit) / 1e9);
   $('address').href = explorer('address/' + selected);
   $('refresh').onclick = () => run(async () => { await refresh(); status('Vault updated.'); });
   $('share').onclick = () => run(async () => { await navigator.clipboard.writeText(location.href); status('Invite link copied.'); });
-  $('fund').onsubmit = event => {
+  if ($('fund')) $('fund').onsubmit = event => {
     event.preventDefault();
     const action = Number(event.submitter.value);
     const value = new FormData(event.currentTarget).get('amount');
@@ -384,10 +520,14 @@ function renderVault() {
   if ($('position')) $('position').onclick = () => run(async () => {
     const values = vault.details.legs.map(([symbol, side]) => executionQuote(symbol, vault.open ? -side : side));
     if (!values.every(Number.isFinite)) throw new Error('A fresh Phoenix bid or ask is missing. Try again once every market has a quote.');
+    if (!vault.open) {
+      const entries = vault.details.legs.map(([symbol, side], i) => `${side === 1 ? 'Long' : 'Short'} ${symbol}: ${usd(values[i])}`);
+      if (!window.confirm(['Lock these paper entry prices and close deposits?', ...entries].join('\n'))) return;
+    }
     const payload = {values};
     let encoded = Buffer.from(JSON.stringify(payload));
     if (vault.open) {
-      const returns = vault.details.legs.reduce((sum, [, side], i) => sum + side * (payload.values[i] / vault.entry.values[i] - 1), 0) / values.length;
+      const returns = paperReturn(vault, payload.values);
       const bps = Math.max(-10000, Math.min(10000, Math.round(returns * 10000)));
       const required = vault.total * BigInt(Math.max(0, bps)) / 10000n;
       if (required > BigInt(vault.reserve)) throw new Error('Add ' + Number(required - BigInt(vault.reserve)) / 1e9 + ' test SOL to fund the simulated profit before closing.');
@@ -397,6 +537,7 @@ function renderVault() {
     }
     await transact(selected, vault.open ? 4 : 3, encoded);
     await refresh();
+    void listVaults();
   });
   updatePnl();
 }
@@ -408,27 +549,72 @@ $('create').onsubmit = event => {
     requireProgram();
     const legs = [...basket];
     if (!legs.length) throw new Error('Add at least one market.');
-    const details = {name:form.get('name').trim(), legs};
+    const w = legs.map(([symbol]) => weights.get(symbol));
+    if (!w.every(value => Number.isInteger(value) && value >= 1 && value <= 100)
+        || w.reduce((sum, value) => sum + value, 0) !== 100) throw new Error('Allocations must add up to 100%.');
+    const details = {name:form.get('name').trim(), legs, w};
+    if (!editingPool || !vault.open) {
+      const preview = legs.map(([symbol]) => fresh(symbol)?.value);
+      if (preview.every(value => Number.isFinite(value) && value > 0)) details.preview = preview;
+    }
     if (!details.name) throw new Error('Enter a vault name.');
     const encoded = encoder.encode(JSON.stringify(details));
     if (encoded.length > 460) throw new Error('Shorten the vault name or basket.');
+    if (editingPool) {
+      if (selected?.toBase58() !== editingPool || !user?.equals(vault.manager) || vault.settled) throw new Error('Only the manager can edit an unsettled pool.');
+      let entry = Buffer.alloc(0);
+      if (vault.open) {
+        const exits = vault.details.legs.map(([symbol, side]) => executionQuote(symbol, -side));
+        const values = legs.map(([symbol, side]) => executionQuote(symbol, side));
+        if (![...exits,...values].every(Number.isFinite)) throw new Error('Wait for fresh Phoenix quotes for every market.');
+        const checkpoint = Number(paperReturn(vault, exits).toFixed(8));
+        if (!window.confirm(`Rebalance at a ${(checkpoint * 100).toFixed(2)}% cumulative paper return? This locks new entry prices.`)) return;
+        entry = Buffer.from(JSON.stringify({values, checkpoint, exits}));
+        if (entry.length > (900 - 45 - encoded.length) / 2) throw new Error('This basket uses too much space. Use fewer markets.');
+      }
+      const length = Buffer.alloc(2);
+      length.writeUInt16LE(encoded.length);
+      await transact(selected, 7, Buffer.concat([length,Buffer.from(encoded),entry]));
+      $('create-dialog').close();
+      await refresh();
+      void listVaults();
+      return;
+    }
     if (!user) await connect();
     const seed = crypto.getRandomValues(new Uint8Array(8));
     const [address] = PublicKey.findProgramAddressSync([Buffer.from('vault'),user.toBuffer(),seed],program);
     const settings = Buffer.alloc(10);
-    settings.writeBigUInt64LE(BigInt(form.get('cooldown')) * 60n);
     settings.writeUInt16LE(Math.round(Number(form.get('fee')) * 100), 8);
     await transact(address,0,Buffer.concat([Buffer.from(seed),Buffer.from([Number(form.get('visibility'))]),settings,Buffer.from(encoded)]));
+    $('create-dialog').close();
     await load(address);
+    event.target.reset();
+    basket.clear();
+    renderBasket();
     void listVaults();
   });
 };
-$('load').onsubmit = event => {
-  event.preventDefault();
-  const address = new FormData(event.currentTarget).get('address').trim();
-  run(async () => { await load(address); status('Vault loaded.'); });
-};
 $('connect').onclick = () => run(connect);
+$('open-guide').onclick = () => $('guide-dialog').showModal();
+$('open-practice-pool').onclick = () => {
+  $('guide-dialog').close();
+  run(() => load(practicePool));
+};
+$('open-create').onclick = () => {
+  editingPool = null;
+  const form = $('create');
+  form.reset();
+  form.elements.name.readOnly = false;
+  form.elements.visibility.disabled = false;
+  form.elements.fee.disabled = false;
+  basket.clear();
+  equalWeights();
+  renderBasket();
+  $('create-title').textContent = 'Create a pool';
+  form.querySelector('button[type="submit"]').textContent = 'Create pool';
+  $('create-status').textContent = '';
+  $('create-dialog').showModal();
+};
 function renderPicker() {
   const query = $('market-search').value.trim().toLowerCase();
   const matching = [...markets.values()].filter(market =>
@@ -444,7 +630,7 @@ function renderPicker() {
     const name = market.metadata?.name;
     item.textContent = name && name !== market.symbol ? market.symbol + ' · ' + name : market.symbol;
     item.disabled = basket.size >= 8;
-    item.onclick = () => { basket.set(market.symbol, 1); renderBasket(); };
+    item.onclick = () => { basket.set(market.symbol, 1); equalWeights(); renderBasket(); };
     results.append(item);
   }
 }
@@ -477,25 +663,70 @@ function renderBasket() {
     remove.className = 'remove-leg';
     remove.textContent = '×';
     remove.setAttribute('aria-label', 'Remove ' + symbol);
-    remove.onclick = () => { basket.delete(symbol); renderBasket(); };
+    remove.onclick = () => { basket.delete(symbol); equalWeights(); renderBasket(); };
     const quote = document.createElement('small');
     quote.dataset.quote = symbol;
-    row.append(name, direction, remove, quote);
+    const weight = document.createElement('input');
+    weight.type = 'number';
+    weight.min = '1';
+    weight.max = '100';
+    weight.required = true;
+    weight.value = String(weights.get(symbol));
+    weight.setAttribute('aria-label', symbol + ' allocation in percent');
+    weight.oninput = () => { weights.set(symbol, Number(weight.value)); updateAllocation(); };
+    const allocationField = document.createElement('label');
+    allocationField.className = 'allocation-field';
+    allocationField.append(weight, '%');
+    row.append(name, direction, allocationField, remove, quote);
     return row;
   }));
+  updateAllocation();
   renderPicker();
   syncBooks();
   updateMarkets();
   void rest();
 }
+function applyPoolFilters() {
+  const search = $('pool-search').value.trim().toLowerCase();
+  const filter = $('pool-filter').value;
+  const rows = [...$('directory').querySelectorAll('.pool-row')];
+  for (const row of rows) {
+    row.hidden = (filter !== 'all' && row.dataset.stage !== filter)
+      || !row.dataset.search.includes(search);
+  }
+  $('pool-filter-empty').hidden = rows.length === 0 || rows.some(row => !row.hidden);
+}
+$('pool-search').oninput = applyPoolFilters;
+$('pool-filter').onchange = applyPoolFilters;
+
+function allocationStrip(details) {
+  const list = document.createElement('ul');
+  list.className = 'allocation-strip';
+  details.legs.forEach(([symbol, side], index) => {
+    const leg = document.createElement('li');
+    const name = document.createElement('strong');
+    name.textContent = symbol;
+    const weight = document.createElement('small');
+    weight.textContent = (side === 1 ? 'Long' : 'Short') + ' · ' + format(allocation(details, index) * 100) + '%';
+    leg.append(name, weight);
+    list.append(leg);
+  });
+  return list;
+}
+
 async function listVaults() {
   const directory = $('directory');
   if (!program) { directory.textContent = 'Vaults will appear here after the devnet program is configured.'; return; }
-  directory.textContent = 'Loading vaults…';
+  $('pool-filter-empty').hidden = true;
+  directory.textContent = 'Loading pools…';
+  $('featured-pool').replaceChildren();
+  featuredPerformance = null;
+  listedPerformance.clear();
   try {
     const accounts = await rpc.getProgramAccounts(program, {filters:[{dataSize:vaultSize},{memcmp:{offset:900,bytes:'1'}}]});
     directory.replaceChildren();
-    for (const {pubkey, account} of accounts) {
+    for (const {pubkey, account} of accounts.sort((a, b) => a.account.data[32] - b.account.data[32])) {
+      if (archivedDemoPools.has(pubkey.toBase58())) continue;
       const data = account.data;
       let details;
       try { details = readJson(data.subarray(43,43+data.readUInt16LE(41))); } catch { continue; }
@@ -503,15 +734,63 @@ async function listVaults() {
       const row = document.createElement('button');
       row.type = 'button';
       const amount = format(Number(data.readBigUInt64LE(33)) / 1e9);
-      row.textContent = details.name + ' · ' + amount + ' test SOL' + (data[32] === 1 ? ' · basket open' : data[32] === 2 ? ' · settled' : '');
+      row.className = 'pool-row';
+      const stage = poolStage(data[32] === 1, data[32] === 2);
+      const title = document.createElement('strong');
+      title.textContent = details.name;
+      const basket = document.createElement('small');
+      basket.textContent = details.legs.map(([symbol, side]) => `${side === 1 ? 'Long' : 'Short'} ${symbol}`).join(' · ');
+      row.dataset.stage = stage.kind;
+      row.dataset.search = (details.name + ' ' + basket.textContent).toLowerCase();
+      const identity = document.createElement('span');
+      identity.append(title, basket);
+      const status = document.createElement('span');
+      status.className = `pool-stage ${stage.kind}`;
+      status.textContent = stage.label;
+      const address = pubkey.toBase58();
+      const start = 43 + data.readUInt16LE(41);
+      const size = data.readUInt16LE(start);
+      let entry;
+      try { if (size) entry = readJson(data.subarray(start + 2, start + 2 + size)); } catch { /* Invalid entry. */ }
+      const performanceData = {details, entry, open:data[32] === 1, settled:data[32] === 2, performance:data.readInt16LE(1118)};
+      const rowReturn = document.createElement('span');
+      rowReturn.className = 'pool-performance pool-row-return';
+      listedPerformance.set(address, {target:rowReturn, pool:performanceData});
+      if (address === featuredPool) {
+        const card = document.createElement('article');
+        card.className = 'featured-pool';
+        const title = document.createElement('h3');
+        title.textContent = details.name;
+        const action = document.createElement('button');
+        action.type = 'button';
+        action.textContent = stage.kind === 'funding' ? 'View and join pool' : 'View pool';
+        action.onclick = () => run(() => load(featuredPool));
+        const header = document.createElement('div');
+        header.className = 'featured-heading';
+        header.append(title, status.cloneNode(true));
+        featuredPerformance = performanceData;
+        const performance = document.createElement('p');
+        performance.id = 'featured-performance';
+        performance.className = 'pool-performance';
+        card.append(header, allocationStrip(details), performance, action);
+        $('featured-pool').replaceChildren(card);
+      }
+
+      const balance = document.createElement('span');
+      balance.textContent = amount + ' test SOL';
+      balance.className = 'pool-row-balance';
+      row.append(identity, status, balance, rowReturn);
       row.onclick = () => run(async () => {
         await load(pubkey.toBase58());
-        $('vault').scrollIntoView({block:'nearest'});
       });
       directory.append(row);
     }
-    if (!directory.childElementCount) directory.textContent = 'No public vaults yet.';
-  } catch { directory.textContent = 'Could not load public vaults. Try refreshing.'; }
+    if (!directory.childElementCount) directory.textContent = 'No public pools yet.';
+    applyPoolFilters();
+    syncBooks();
+    updatePnl();
+    void rest();
+  } catch { directory.textContent = 'Could not load public pools. Try refreshing.'; }
 }
 $('reload-directory').onclick = listVaults;
 $('market-search').oninput = renderPicker;
@@ -522,7 +801,7 @@ fetch(api + '/v1/view/exchange/markets', {signal: AbortSignal.timeout(10000)})
   .catch(renderPicker);
 void listVaults();
 const invite = new URLSearchParams(location.search).get('vault');
-if (invite) { $('load').elements.address.value = invite; run(() => load(invite)); }
+if (invite) run(() => load(invite));
 updateMarkets();
 rest();
 stream();

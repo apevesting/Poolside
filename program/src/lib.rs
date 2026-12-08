@@ -16,9 +16,7 @@ const VAULT_SIZE: usize = 1136;
 const INITIAL_TOTAL: std::ops::Range<usize> = 1120..1128;
 const OPENED_AT: std::ops::Range<usize> = 1128..1136;
 const TRADE_END: usize = 900;
-const COOLDOWN: std::ops::Range<usize> = 1100..1108;
 const FEE: std::ops::Range<usize> = 1108..1110;
-const UNLOCK: std::ops::Range<usize> = 1110..1118;
 const RETURN: std::ops::Range<usize> = 1118..1120;
 const PRIVATE: usize = 900;
 const MEMBERS: std::ops::Range<usize> = 901..1093;
@@ -46,7 +44,8 @@ fn process(program: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramRe
         let (seed, rest) = payload.split_at_checked(8).ok_or(invalid.clone())?;
         let (&private, rest) = rest.split_first().ok_or(invalid.clone())?;
         let (settings, details) = rest.split_at_checked(10).ok_or(invalid.clone())?;
-        if read_amount(&settings[..8])? > 30 * 86400 || read_u16(&settings[8..]) > 1000 {
+        // Preserve the existing instruction and account layout. The old cooldown bytes are reserved.
+        if read_u16(&settings[8..]) > 1000 {
             return Err(invalid);
         }
         if private > 1 {
@@ -67,7 +66,6 @@ fn process(program: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramRe
         let mut state = vault.try_borrow_mut_data()?;
         state[..32].copy_from_slice(user.key().as_ref());
         state[PRIVATE] = private;
-        state[COOLDOWN].copy_from_slice(&settings[..8]);
         state[FEE].copy_from_slice(&settings[8..]);
         state[41..43].copy_from_slice(&(details.len() as u16).to_le_bytes());
         state[43..43 + details.len()].copy_from_slice(details);
@@ -83,9 +81,6 @@ fn process(program: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramRe
             let settled = state[32] == 2;
             if state[32] == 1 || action == 1 && settled {
                 return Err(invalid);
-            }
-            if settled && Clock::get()?.unix_timestamp < read_amount(&state[UNLOCK])? as i64 {
-                return Err(ProgramError::Custom(1));
             }
             if action == 1
                 && state[PRIVATE] == 1
@@ -200,9 +195,6 @@ fn process(program: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramRe
                 if profits > u128::from(margin) {
                     return Err(ProgramError::Custom(2));
                 }
-                let now = Clock::get()?.unix_timestamp.max(0) as u64;
-                let unlock = now + read_amount(&state[COOLDOWN])?;
-                state[UNLOCK].copy_from_slice(&unlock.to_le_bytes());
                 state[RETURN].copy_from_slice(&performance.to_le_bytes());
                 let payload = &payload[2..];
                 let end = start + 2 + u16::from_le_bytes([state[start], state[start + 1]]) as usize;
@@ -244,6 +236,28 @@ fn process(program: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> ProgramRe
                 .lamports()
                 .saturating_sub(Rent::get()?.minimum_balance(VAULT_SIZE));
             pay(vault, user, surplus)?;
+        }
+        7 => {
+            if &state[..32] != user.key().as_ref() {
+                return Err(ProgramError::IllegalOwner);
+            }
+            let (length, body) = payload.split_at_checked(2).ok_or(invalid.clone())?;
+            let length = read_u16(length) as usize;
+            let (details, entry) = body.split_at_checked(length).ok_or(invalid.clone())?;
+            let start = 43 + length;
+            if length == 0
+                || length > 460
+                || entry.len() > (TRADE_END - start - 2) / 2
+                || !matches!(state[32], 0 | 1)
+                || (state[32] == 1) == entry.is_empty()
+            {
+                return Err(invalid);
+            }
+            state[41..TRADE_END].fill(0);
+            state[41..43].copy_from_slice(&(length as u16).to_le_bytes());
+            state[43..start].copy_from_slice(details);
+            state[start..start + 2].copy_from_slice(&(entry.len() as u16).to_le_bytes());
+            state[start + 2..start + 2 + entry.len()].copy_from_slice(entry);
         }
         _ => return Err(invalid),
     }
