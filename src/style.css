@@ -105,6 +105,7 @@
 .chart-plot .down{fill:#b6494b;stroke:#b6494b}
 .chart-bar{font-size:.76rem;color:#36534e;margin:.45rem 0 0}
 .chart-hint{font-size:.76rem;color:#36534e;margin:.45rem 0 0}
+footer .social-link{color:#fff;font-weight:700;text-underline-offset:3px}
 #directory .pool-row{grid-template-columns:minmax(0,1fr) auto minmax(6rem,auto) minmax(8rem,1fr)}
 .pool-row-return{display:flex;flex-direction:column;align-items:flex-end;text-align:right;margin:0;font-size:.68rem;color:#36534e}
 .pool-head-metrics{display:flex;flex-direction:column;align-items:flex-end;gap:.4rem}

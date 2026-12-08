@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Poolside logo</title>
+  <rect width="512" height="512" rx="128" fill="#102f36"/>
+  <path d="M96 200c48 0 48-64 96-64s48 64 96 64 48-64 96-64h32M96 312c48 0 48-64 96-64s48 64 96 64 48-64 96-64h32" fill="none" stroke="#f4de86" stroke-width="40" stroke-linecap="round"/>
+  <path d="M96 408h320" stroke="#dceee9" stroke-width="32" stroke-linecap="round"/>
+</svg>

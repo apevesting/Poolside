@@ -68,7 +68,7 @@ $('app').innerHTML = `
 <p><strong>Your deposit is yours to withdraw.</strong> Only your wallet can withdraw your share. The manager can settle the pool, and basket gains or losses affect what you receive.</p>
 <button id="open-practice-pool" type="button">Open Deposit Here</button>
 </div></dialog>
-<dialog id="wallet-dialog" aria-labelledby="wallet-title"><h2 id="wallet-title">Connect a devnet wallet</h2><div id="wallet-options"></div><form method="dialog"><button>Cancel</button></form></dialog><footer><strong class="brand"><img src="/poolside.svg" alt="" width="28" height="28">Poolside</strong><span>Devnet SOL deposits. Paper trades at Phoenix prices.</span></footer>`;
+<dialog id="wallet-dialog" aria-labelledby="wallet-title"><h2 id="wallet-title">Connect a devnet wallet</h2><div id="wallet-options"></div><form method="dialog"><button>Cancel</button></form></dialog><footer><strong class="brand"><img src="/poolside.svg" alt="" width="28" height="28">Poolside</strong><span>Devnet SOL deposits. Paper trades at Phoenix prices.</span><a class="social-link" href="https://x.com/PoolsidePerps" target="_blank" rel="noopener noreferrer">Poolside on X ↗</a></footer>`;
 
 function fresh(symbol) {
   const quote = prices.get(symbol);

@@ -2,6 +2,8 @@
 
 **Pool your funds. Pick your side.**
 
+Follow [@PoolsidePerps on X](https://x.com/PoolsidePerps).
+
 Poolside is a shared trading vault built on Solana. A manager picks a basket of long and short positions, participants add funds, and the vault distributes the final balance based on each participant's share. The hackathon demo runs on devnet with test SOL and simulated trades priced from Phoenix. The separate mainnet contract is designed to execute real Phoenix trades.
 
 | | Devnet demo | Mainnet integration |
