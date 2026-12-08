@@ -1,0 +1,27 @@
+[package]
+name = "perp-potluck-phoenix"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.89"
+publish = false
+
+[dependencies]
+phoenix-rise-ix = { version = "=0.19.0", default-features = false, features = ["cpi"] }
+pinocchio = "0.9.3"
+solana-pubkey = { version = "4.2", features = ["curve25519"] }
+phoenix-rise-accounts = "=0.19.0"
+pinocchio-token = "=0.4.0"
+borsh = { version = "1.7", features = ["derive"] }
+pinocchio-system = "=0.3.0"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+
+[lints.rust.unexpected_cfgs]
+level = "warn"
+check-cfg = ['cfg(target_os, values("solana"))']
+
+[dev-dependencies]
+phoenix-rise-litesvm-test = "=0.19.0"
+solana-instruction = "3.4"
+solana-account = "4.3"

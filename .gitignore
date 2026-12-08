@@ -1,0 +1,8 @@
+node_modules/
+dist/
+program/target/
+.devnet/
+.env*
+!.env.example
+
+program/mainnet/target/

@@ -1,0 +1,601 @@
+//! Account ordering is documented alongside the mainnet program.
+
+use borsh::BorshDeserialize;
+use phoenix_rise_accounts::global_config::GlobalConfig;
+use phoenix_rise_ix::{
+    constants::{
+        get_associated_token_address, PROD_PHOENIX_GLOBAL_CONFIGURATION, PROD_PHOENIX_PROGRAM_ID,
+        SPL_TOKEN_PROGRAM_ID,
+    },
+    cpi::phoenix::{
+        PhoenixDeposit, PhoenixWithdraw, PlaceMarketOrder, PlaceMarketOrderArgs, RegisterTrader,
+    },
+    types::{OrderFlags, SelfTradeBehavior, Side},
+};
+use pinocchio::{
+    account_info::AccountInfo,
+    instruction::{Seed, Signer},
+    program_error::ProgramError,
+    pubkey::Pubkey as RawKey,
+    sysvars::{rent::Rent, Sysvar},
+    ProgramResult,
+};
+use pinocchio_system::instructions::CreateAccount;
+use pinocchio_token::instructions::TransferChecked;
+use solana_pubkey::Pubkey;
+
+use crate::lifecycle::{
+    self, initialize_state, load_state, store_state, Market, Phase, Receipt, RedemptionAccounts,
+    Round,
+};
+use crate::{deposit, key, register_trader, trade, withdraw, VaultIdentity};
+
+const RECEIPT_SPACE: usize = 80;
+
+#[derive(BorshDeserialize)]
+struct Config {
+    cooldown: u32,
+    fee: u16,
+    markets: Vec<Market>,
+    private: bool,
+}
+
+pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
+    let (&action, payload) = data
+        .split_first()
+        .ok_or(ProgramError::InvalidInstructionData)?;
+    let [actor, state, exchange, rest @ ..] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    if !actor.is_signer() || !state.is_writable() || !state.is_owned_by(program) {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let mint = canonical_mint(exchange)?;
+    let vault = VaultIdentity {
+        program: Pubkey::new_from_array(*program),
+        vault: Pubkey::new_from_array(*state.key()),
+        collateral_mint: mint,
+    };
+    if action == 0 {
+        if !state.is_signer() || !rest.is_empty() || payload.len() > 600 {
+            return Err(ProgramError::InvalidArgument);
+        }
+        let config =
+            Config::try_from_slice(payload).map_err(|_| ProgramError::InvalidInstructionData)?;
+        if config.markets.is_empty() || config.markets.len() > 8 {
+            return Err(ProgramError::InvalidArgument);
+        }
+        for (index, market) in config.markets.iter().enumerate() {
+            if market.lots == 0
+                || config.markets[..index]
+                    .iter()
+                    .any(|prior| prior.orderbook == market.orderbook)
+            {
+                return Err(ProgramError::InvalidArgument);
+            }
+        }
+        let mut round = Round::new(
+            vault.vault,
+            Pubkey::new_from_array(*actor.key()),
+            mint,
+            config.cooldown,
+            config.fee,
+        )?;
+        round.markets = config.markets;
+        round.private = config.private;
+        return initialize_state(state, &round);
+    }
+    let mut round: Round = load_state(state)?;
+    if round.vault != *state.key() || round.collateral_mint != mint.to_bytes() {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    if matches!(action, 2..=7 | 10 | 12) {
+        round.check_manager(actor)?;
+    }
+    if matches!(action, 2 | 3 | 6 | 9 | 12) && !payload.is_empty() {
+        return Err(ProgramError::InvalidInstructionData);
+    }
+    match action {
+        1 => fund(
+            program,
+            actor,
+            state,
+            &vault,
+            &mut round,
+            rest,
+            number(payload)?,
+        )?,
+        2 => {
+            let [phoenix, log, authority, trader, system] = rest else {
+                return Err(ProgramError::NotEnoughAccountKeys);
+            };
+            if round.phase != Phase::Funding {
+                return Err(ProgramError::InvalidArgument);
+            }
+            register_trader(
+                &vault,
+                &RegisterTrader {
+                    phoenix_program: phoenix,
+                    log_authority: log,
+                    global_config: exchange,
+                    payer: actor,
+                    trader: authority,
+                    trader_account: trader,
+                    system_program: system,
+                },
+                32,
+            )?;
+        }
+        3 => {
+            let [trader] = rest else {
+                return Err(ProgramError::NotEnoughAccountKeys);
+            };
+            let (authority, _) = vault.authority();
+            key(
+                trader,
+                phoenix_rise_ix::constants::get_trader_address(&authority, 0, 0),
+            )?;
+            if !trader.is_owned_by(PROD_PHOENIX_PROGRAM_ID.as_array()) {
+                return Err(ProgramError::IllegalOwner);
+            }
+            let bytes = trader.try_borrow_data()?;
+            let trader = phoenix_rise_accounts::trader::Trader::try_from_account_bytes(&bytes)
+                .map_err(|_| ProgramError::InvalidAccountData)?;
+            if trader.header().authority != authority.to_bytes()
+                || !trader.header().trader_state.is_ready()
+            {
+                return Err(ProgramError::InvalidAccountData);
+            }
+            round.start_trading(actor)?;
+        }
+        4 => {
+            if round.phase != Phase::Trading || round.phoenix_funded {
+                return Err(ProgramError::InvalidArgument);
+            }
+            let [phoenix, log, authority, trader, token, global_vault, token_program, arenas @ ..] =
+                rest
+            else {
+                return Err(ProgramError::NotEnoughAccountKeys);
+            };
+            let (gti, atb) = split_arenas(arenas, payload)?;
+            deposit(
+                &vault,
+                &PhoenixDeposit {
+                    phoenix_program: phoenix,
+                    log_authority: log,
+                    global_config: exchange,
+                    trader: authority,
+                    trader_token_account: token,
+                    trader_account: trader,
+                    global_vault,
+                    token_program,
+                    global_trader_index: gti,
+                    active_trader_buffer: atb,
+                    permission_account: None,
+                },
+                round.shares,
+            )?;
+            round.phoenix_funded = true;
+        }
+        5 => {
+            let [market_index, ticks_a @ ..] = payload else {
+                return Err(ProgramError::InvalidInstructionData);
+            };
+            if ticks_a.len() != 18 {
+                return Err(ProgramError::InvalidInstructionData);
+            }
+            let ticks = number(&ticks_a[..8])?;
+            let lots = number(&ticks_a[8..16])?;
+            let closing = round.phase == Phase::Closing;
+            let position = usize::from(*market_index);
+            let market = round
+                .markets
+                .get(position)
+                .ok_or(ProgramError::InvalidArgument)?;
+            let bit = 1u8 << position;
+            if !round.phoenix_funded
+                || lots == 0
+                || lots > market.lots
+                || (!closing && lots != market.lots)
+            {
+                return Err(ProgramError::InvalidArgument);
+            }
+            if (!closing && (round.phase != Phase::Trading || round.opened & bit != 0))
+                || (closing && round.opened & bit == 0)
+            {
+                return Err(ProgramError::InvalidArgument);
+            }
+            let [phoenix, log, authority, trader, asset_map, book, spline, arenas @ ..] = rest
+            else {
+                return Err(ProgramError::NotEnoughAccountKeys);
+            };
+            let (gti, atb) = split_arenas(arenas, &ticks_a[16..])?;
+            trade(
+                &vault,
+                &PlaceMarketOrder {
+                    phoenix_program: phoenix,
+                    log_authority: log,
+                    global_config: exchange,
+                    trader: authority,
+                    trader_account: trader,
+                    perp_asset_map: asset_map,
+                    global_trader_index: gti,
+                    active_trader_buffer: atb,
+                    orderbook: book,
+                    spline_collection: spline,
+                },
+                Pubkey::new_from_array(market.orderbook),
+                Pubkey::new_from_array(market.spline),
+                PlaceMarketOrderArgs {
+                    side: if market.short ^ closing {
+                        Side::Ask
+                    } else {
+                        Side::Bid
+                    },
+                    price_in_ticks: Some(ticks),
+                    num_base_lots: lots,
+                    num_quote_lots: None,
+                    min_base_lots_to_fill: lots,
+                    min_quote_lots_to_fill: 0,
+                    self_trade_behavior: SelfTradeBehavior::Abort,
+                    match_limit: None,
+                    client_order_id: 0,
+                    last_valid_slot: None,
+                    order_flags: OrderFlags::None,
+                    cancel_existing: false,
+                },
+                closing,
+            )?;
+            if !closing {
+                round.opened |= bit;
+            }
+        }
+        6 => round.start_closing(actor)?,
+        7 => {
+            if round.phase != Phase::Closing || payload.len() != 10 {
+                return Err(ProgramError::InvalidArgument);
+            }
+            let [phoenix, log, authority, trader, asset_map, token, global_vault, token_program, queue, arenas @ ..] =
+                rest
+            else {
+                return Err(ProgramError::NotEnoughAccountKeys);
+            };
+            let (gti, atb) = split_arenas(arenas, &payload[8..])?;
+            withdraw(
+                &vault,
+                &PhoenixWithdraw {
+                    phoenix_program: phoenix,
+                    log_authority: log,
+                    global_config: exchange,
+                    trader: authority,
+                    trader_account: trader,
+                    perp_asset_map: asset_map,
+                    global_vault,
+                    trader_token_account: token,
+                    token_program,
+                    global_trader_index: gti,
+                    active_trader_buffer: atb,
+                    withdraw_queue: queue,
+                },
+                number(&payload[..8])?,
+            )?;
+        }
+        8 => {
+            let [trader, queue, collateral, arenas @ ..] = rest else {
+                return Err(ProgramError::NotEnoughAccountKeys);
+            };
+            let (gti, atb) = split_arenas(arenas, payload)?;
+            return lifecycle::settle_account(
+                &vault, state, exchange, trader, queue, collateral, gti, atb,
+            );
+        }
+        9 => {
+            let [receipt, authority, trader, collateral, mint, destination, token_program] = rest
+            else {
+                return Err(ProgramError::NotEnoughAccountKeys);
+            };
+            key(token_program, SPL_TOKEN_PROGRAM_ID)?;
+            lifecycle::redeem_accounts(
+                state,
+                receipt,
+                RedemptionAccounts {
+                    vault: &vault,
+                    owner: actor,
+                    authority,
+                    trader,
+                    collateral,
+                    mint,
+                    destination,
+                },
+            )?;
+            return Ok(());
+        }
+        10 => {
+            if !round.private
+                || round.phase != Phase::Funding
+                || payload.len() != 32
+                || !rest.is_empty()
+            {
+                return Err(ProgramError::InvalidArgument);
+            }
+            let member: [u8; 32] = payload.try_into().unwrap();
+            if member == [0; 32] {
+                return Err(ProgramError::InvalidArgument);
+            }
+            if !round.members.contains(&member) {
+                if round.members.len() >= 6 {
+                    return Err(ProgramError::AccountDataTooSmall);
+                }
+                round.members.push(member);
+            }
+        }
+        12 => {
+            collect_fees(actor, &vault, &round, rest)?;
+        }
+        11 => {
+            refund(
+                program,
+                actor,
+                state,
+                &vault,
+                &mut round,
+                rest,
+                number(payload)?,
+            )?;
+        }
+        _ => return Err(ProgramError::InvalidInstructionData),
+    }
+    store_state(state, &round)
+}
+
+fn canonical_mint(exchange: &AccountInfo) -> Result<Pubkey, ProgramError> {
+    key(exchange, PROD_PHOENIX_GLOBAL_CONFIGURATION)?;
+    if !exchange.is_owned_by(PROD_PHOENIX_PROGRAM_ID.as_array()) {
+        return Err(ProgramError::IllegalOwner);
+    }
+    let data = exchange.try_borrow_data()?;
+    let config = GlobalConfig::try_from_account_bytes(&data)
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    Ok(Pubkey::new_from_array(config.canonical_token_mint_key()))
+}
+
+fn number(bytes: &[u8]) -> Result<u64, ProgramError> {
+    Ok(u64::from_le_bytes(
+        bytes
+            .try_into()
+            .map_err(|_| ProgramError::InvalidInstructionData)?,
+    ))
+}
+
+fn split_arenas<'a>(
+    accounts: &'a [AccountInfo],
+    counts: &[u8],
+) -> Result<(&'a [AccountInfo], &'a [AccountInfo]), ProgramError> {
+    let [gti, atb] = counts else {
+        return Err(ProgramError::InvalidInstructionData);
+    };
+    if *gti == 0 || *atb == 0 || usize::from(*gti) + usize::from(*atb) != accounts.len() {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    }
+    Ok(accounts.split_at(usize::from(*gti)))
+}
+
+fn fund(
+    program: &RawKey,
+    actor: &AccountInfo,
+    state: &AccountInfo,
+    vault: &VaultIdentity,
+    round: &mut Round,
+    accounts: &[AccountInfo],
+    amount: u64,
+) -> ProgramResult {
+    let [receipt_account, source, collateral, mint, token_program, system] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    if round.phase != Phase::Funding || amount == 0 || source.key() == collateral.key() {
+        return Err(ProgramError::InvalidArgument);
+    }
+    if round.private && actor.key() != &round.manager && !round.members.contains(actor.key()) {
+        return Err(ProgramError::IllegalOwner);
+    }
+    key(token_program, SPL_TOKEN_PROGRAM_ID)?;
+    key(system, Pubkey::new_from_array(pinocchio_system::ID))?;
+    key(mint, vault.collateral_mint)?;
+    if !mint.is_owned_by(SPL_TOKEN_PROGRAM_ID.as_array()) {
+        return Err(ProgramError::IllegalOwner);
+    }
+    let decimals = *mint
+        .try_borrow_data()?
+        .get(44)
+        .ok_or(ProgramError::InvalidAccountData)?;
+    let owner = Pubkey::new_from_array(*actor.key());
+    let source_key = get_associated_token_address(&owner, &vault.collateral_mint)
+        .map_err(|_| ProgramError::InvalidSeeds)?;
+    key(source, source_key)?;
+    vault.collateral_balance(collateral)?;
+    let (receipt_key, bump) = Pubkey::find_program_address(
+        &[b"phoenix-receipt", state.key(), actor.key()],
+        &vault.program,
+    );
+    key(receipt_account, receipt_key)?;
+    if !receipt_account.is_writable() {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    if receipt_account.is_owned_by(&pinocchio_system::ID) {
+        let bump = [bump];
+        let seeds = [
+            Seed::from(b"phoenix-receipt"),
+            Seed::from(state.key()),
+            Seed::from(actor.key()),
+            Seed::from(&bump),
+        ];
+        let signers = [Signer::from(&seeds)];
+        // Allocate already-funded PDAs too, so a direct donation cannot block deposits.
+        let minimum = Rent::get()?.minimum_balance(RECEIPT_SPACE);
+        let top_up = minimum.saturating_sub(receipt_account.lamports());
+        if receipt_account.lamports() == 0 {
+            CreateAccount {
+                from: actor,
+                to: receipt_account,
+                lamports: minimum,
+                space: RECEIPT_SPACE as u64,
+                owner: program,
+            }
+            .invoke_signed(&signers)?;
+        } else {
+            use pinocchio_system::instructions::{Allocate, Assign, Transfer};
+            if top_up > 0 {
+                Transfer {
+                    from: actor,
+                    to: receipt_account,
+                    lamports: top_up,
+                }
+                .invoke()?;
+            }
+            Allocate {
+                account: receipt_account,
+                space: RECEIPT_SPACE as u64,
+            }
+            .invoke_signed(&signers)?;
+            Assign {
+                account: receipt_account,
+                owner: program,
+            }
+            .invoke_signed(&signers)?;
+        }
+        initialize_state(receipt_account, &Receipt::new(vault.vault, owner))?;
+    }
+    if !receipt_account.is_owned_by(program) {
+        return Err(ProgramError::IllegalOwner);
+    }
+    let mut receipt: Receipt = load_state(receipt_account)?;
+    TransferChecked {
+        from: source,
+        mint,
+        to: collateral,
+        authority: actor,
+        amount,
+        decimals,
+    }
+    .invoke()?;
+    round.credit_deposit(&mut receipt, actor, amount)?;
+    store_state(receipt_account, &receipt)
+}
+
+fn refund(
+    program: &RawKey,
+    actor: &AccountInfo,
+    state: &AccountInfo,
+    vault: &VaultIdentity,
+    round: &mut Round,
+    accounts: &[AccountInfo],
+    amount: u64,
+) -> ProgramResult {
+    let [receipt_account, authority, trader, collateral, mint, destination, token_program] =
+        accounts
+    else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    if round.phase != Phase::Funding || amount == 0 {
+        return Err(ProgramError::InvalidArgument);
+    }
+    let (receipt_key, _) = Pubkey::find_program_address(
+        &[b"phoenix-receipt", state.key(), actor.key()],
+        &vault.program,
+    );
+    key(receipt_account, receipt_key)?;
+    if !receipt_account.is_owned_by(program) || !receipt_account.is_writable() {
+        return Err(ProgramError::IllegalOwner);
+    }
+    let mut receipt: Receipt = load_state(receipt_account)?;
+    round.check_receipt(&receipt, actor)?;
+    let remaining = receipt
+        .shares
+        .checked_sub(amount)
+        .ok_or(ProgramError::InsufficientFunds)?;
+    let shares = round
+        .shares
+        .checked_sub(amount)
+        .ok_or(ProgramError::ArithmeticOverflow)?;
+    key(token_program, SPL_TOKEN_PROGRAM_ID)?;
+    key(mint, vault.collateral_mint)?;
+    if !mint.is_owned_by(SPL_TOKEN_PROGRAM_ID.as_array()) {
+        return Err(ProgramError::IllegalOwner);
+    }
+    let destination_key = get_associated_token_address(
+        &Pubkey::new_from_array(*actor.key()),
+        &vault.collateral_mint,
+    )
+    .map_err(|_| ProgramError::InvalidSeeds)?;
+    key(destination, destination_key)?;
+    if vault.collateral_balance(collateral)? < amount {
+        return Err(ProgramError::InsufficientFunds);
+    }
+    let bytes = mint.try_borrow_data()?;
+    if bytes.len() != 82 || bytes[45] != 1 {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let decimals = bytes[44];
+    drop(bytes);
+    vault.signed(authority, trader, |signers| {
+        TransferChecked {
+            from: collateral,
+            mint,
+            to: destination,
+            authority,
+            amount,
+            decimals,
+        }
+        .invoke_signed(signers)
+    })?;
+    receipt.shares = remaining;
+    round.shares = shares;
+    round.remaining_shares = shares;
+    store_state(receipt_account, &receipt)
+}
+
+fn collect_fees(
+    manager: &AccountInfo,
+    vault: &VaultIdentity,
+    round: &Round,
+    accounts: &[AccountInfo],
+) -> ProgramResult {
+    let [authority, trader, collateral, mint, destination, token_program] = accounts else {
+        return Err(ProgramError::NotEnoughAccountKeys);
+    };
+    if round.phase != Phase::Settled || round.remaining_shares != 0 {
+        return Err(ProgramError::InvalidArgument);
+    }
+    key(token_program, SPL_TOKEN_PROGRAM_ID)?;
+    key(mint, vault.collateral_mint)?;
+    if !mint.is_owned_by(SPL_TOKEN_PROGRAM_ID.as_array()) {
+        return Err(ProgramError::IllegalOwner);
+    }
+    let destination_key = get_associated_token_address(
+        &Pubkey::new_from_array(*manager.key()),
+        &vault.collateral_mint,
+    )
+    .map_err(|_| ProgramError::InvalidSeeds)?;
+    key(destination, destination_key)?;
+    let amount = vault.collateral_balance(collateral)?;
+    let data = mint.try_borrow_data()?;
+    if data.len() != 82 || data[45] != 1 {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let decimals = data[44];
+    drop(data);
+    if amount > 0 {
+        vault.signed(authority, trader, |signers| {
+            TransferChecked {
+                from: collateral,
+                mint,
+                to: destination,
+                authority,
+                amount,
+                decimals,
+            }
+            .invoke_signed(signers)
+        })?;
+    }
+    Ok(())
+}
