@@ -471,6 +471,7 @@ pub fn redeem_accounts(
     state: &AccountInfo,
     receipt_account: &AccountInfo,
     accounts: RedemptionAccounts<'_>,
+    expected_amount: Option<u64>,
 ) -> Result<u64, ProgramError> {
     let vault = accounts.vault;
     validate_state_account(state, vault.vault, &vault.program)?;
@@ -485,6 +486,12 @@ pub fn redeem_accounts(
     validate_state_account(receipt_account, receipt_address, &vault.program)?;
     let mut round: Round = load_state(state)?;
     let mut receipt: Receipt = load_state(receipt_account)?;
+    if let Some(expected) = expected_amount {
+        let (paid, _) = round.quote_redemption(&receipt, Clock::get()?.unix_timestamp)?;
+        if paid != expected || paid == 0 {
+            return Err(ProgramError::InvalidArgument);
+        }
+    }
     let paid = round.redeem(&mut receipt, accounts)?;
     store_state(receipt_account, &receipt)?;
     store_state(state, &round)?;

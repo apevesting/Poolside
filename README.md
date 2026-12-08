@@ -62,7 +62,7 @@ For Railway, set `VITE_VAULT_PROGRAM_ID` and `VITE_SOLANA_RPC` on the service an
 
 ## Mainnet process
 
-Poolside's planned mainnet deposits and withdrawals use **USDC**. Phoenix converts USDC to its canonical collateral token through Ember and converts it back on withdrawal. Poolside's current mainnet contract operates in the canonical token. The USDC conversion and wallet experience still need to be wired up. [Phoenix collateral documentation](https://docs.phoenix.trade/sdk/collateral.md)
+Poolside's planned mainnet deposits and withdrawals use **USDC**. Phoenix converts USDC to its canonical collateral token through Ember and converts it back on withdrawal. Poolside's mainnet contract operates in the canonical token. Experimental atomic conversion builders are present, but the wallet experience and end-to-end Ember testing remain unfinished. [Phoenix collateral documentation](https://docs.phoenix.trade/sdk/collateral.md)
 
 ### How a basket and its accounts fit together
 
@@ -74,7 +74,7 @@ The mainnet contract records allocation targets totaling 100%, but currently ope
 
 ### USDC integration still needed
 
-The current site only supports the devnet demo and cannot accept mainnet USDC. The mainnet program accepts Phoenix's canonical collateral token, not USDC. A mainnet wallet flow must create the required token accounts, convert the depositor's USDC through Ember, and fund the vault with the resulting collateral. Withdrawals and funding refunds must return collateral to the participant and convert it back to USDC. The conversion and vault instruction sequence must be tested together, including failed conversions and Phoenix's withdrawal queue, before enabling real funds. Phoenix's full deposit and withdrawal helpers target a trader controlled by the signing authority, so they cannot simply be used as the pool flow: the pool's Phoenix authority is controlled by the program.
+The current site only supports the devnet demo and cannot accept mainnet USDC. The experimental builders assemble the participant-signed conversion and vault instructions in one transaction. They still need integration with the wallet, verified Phoenix configuration and end-to-end testing, including failed conversions and Phoenix's withdrawal queue, before enabling real funds. Phoenix's full deposit and withdrawal helpers target a trader controlled by the signing authority, so they cannot simply be used as the pool flow: the pool's Phoenix authority is controlled by the program.
 
 The [mainnet instruction guide](program/mainnet/README.md) documents the separate Pinocchio program and its transaction accounts. The intended flow is:
 

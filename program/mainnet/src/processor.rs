@@ -289,7 +289,12 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
                 &vault, state, exchange, trader, queue, collateral, gti, atb,
             );
         }
-        9 => {
+        9 | 13 => {
+            let expected = if action == 13 {
+                Some(number(payload)?)
+            } else {
+                None
+            };
             let [receipt, authority, trader, collateral, mint, destination, token_program] = rest
             else {
                 return Err(ProgramError::NotEnoughAccountKeys);
@@ -307,6 +312,7 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
                     mint,
                     destination,
                 },
+                expected,
             )?;
             return Ok(());
         }

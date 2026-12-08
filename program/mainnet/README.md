@@ -2,7 +2,9 @@
 
 Build with `cargo build-sbf --manifest-path program/mainnet/Cargo.toml`. This is a separate program from the devnet simulation. Every instruction requires the production Phoenix global configuration, and the program verifies its address and owner.
 
-The planned user-facing asset is USDC. The Ember conversion layer is pending. The program holds the exchange's canonical collateral in the vault authority's SPL token account. The authority is derived from `["phoenix-vault", vault]`. The depositor receipt is derived from `["phoenix-receipt", vault, owner]`. The trader is Phoenix's default (0, 0) trader for the vault authority. Create the vault authority's associated token account before funding.
+The planned user-facing asset is USDC. The program holds the exchange's canonical collateral in the vault authority's SPL token account. The authority is derived from `["phoenix-vault", vault]`. The depositor receipt is derived from `["phoenix-receipt", vault, owner]`. The trader is Phoenix's default (0, 0) trader for the vault authority.
+
+Experimental client builders in `src/mainnet-usdc.js` assemble atomic USDC-to-Ember-to-vault deposits and vault-to-Ember-to-USDC funding refunds or settled claims. The participant signs and pays for the transaction. The caller must verify the canonical mint against the production Phoenix configuration and submit each returned instruction array as a single transaction. Settled claims require the exact payout in base units; a stale amount fails on-chain before conversion. These builders are not connected to the site and have not yet been tested against the Ember fixture; do not use with real funds.
 
 Each instruction begins with a one-byte tag. Its account prefix is the actor signer, writable program-owned vault account, and Phoenix global config. During initialization, the new vault account also signs. Numeric data is little-endian. Phoenix program, log authority, and the dynamic trader accounts come from Rise's production account definitions.
 
@@ -21,6 +23,7 @@ Each instruction begins with a one-byte tag. Its account prefix is the actor sig
 | 10 | Invite to private vault | Member wallet key, 32 bytes | None. The manager can invite up to six wallets during funding. |
 | 11 | Refund during funding | Amount u64 | Receipt, vault authority, trader address, vault ATA, mint, owner's ATA, SPL Token program |
 | 12 | Collect remaining fees | None | Vault authority, trader address, vault ATA, mint, manager's ATA, SPL Token program |
+| 13 | Redeem exact amount | Expected payout u64 | Same as tag 9; fails if the actual payout differs or is zero. |
 
 Opening requires the configured size to fill in full at or within the supplied price bound. Closing uses reduce-only orders and allows smaller chunks. Settlement checks the canonical trader index and active trader buffers for remaining positions or collateral and checks the withdrawal queue. The complete Phoenix exit flow still needs fixture testing. Each depositor redeems once using the final vault balance, the original total shares, and the configured cooldown and fee.
 
