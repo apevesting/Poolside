@@ -213,36 +213,7 @@ impl Round {
             return Err(ProgramError::InvalidArgument);
         }
         let (paid, _) = self.quote_redemption(receipt, Clock::get()?.unix_timestamp)?;
-        let owner = Pubkey::new_from_array(receipt.owner);
-        let destination = get_associated_token_address(&owner, &vault.collateral_mint)
-            .map_err(|_| ProgramError::InvalidSeeds)?;
-        key(accounts.destination, destination)?;
-        key(accounts.mint, vault.collateral_mint)?;
-        if !accounts.mint.is_owned_by(SPL_TOKEN_PROGRAM_ID.as_array()) {
-            return Err(ProgramError::IllegalOwner);
-        }
-        let mint_data = accounts.mint.try_borrow_data()?;
-        if mint_data.len() != 82 || mint_data[45] != 1 {
-            return Err(ProgramError::InvalidAccountData);
-        }
-        let decimals = mint_data[44];
-        drop(mint_data);
-        if vault.collateral_balance(accounts.collateral)? < paid {
-            return Err(ProgramError::InsufficientFunds);
-        }
-        if paid > 0 {
-            vault.signed(accounts.authority, accounts.trader, |signers| {
-                TransferChecked {
-                    from: accounts.collateral,
-                    mint: accounts.mint,
-                    to: accounts.destination,
-                    authority: accounts.authority,
-                    amount: paid,
-                    decimals,
-                }
-                .invoke_signed(signers)
-            })?;
-        }
+        transfer_collateral(&accounts, paid)?;
         self.remaining_shares -= receipt.shares;
         receipt.shares = 0;
         Ok(paid)
@@ -275,6 +246,44 @@ pub struct RedemptionAccounts<'a> {
     pub collateral: &'a AccountInfo,
     pub mint: &'a AccountInfo,
     pub destination: &'a AccountInfo,
+}
+
+pub(crate) fn transfer_collateral(
+    accounts: &RedemptionAccounts<'_>,
+    amount: u64,
+) -> Result<(), ProgramError> {
+    let vault = accounts.vault;
+    let owner = Pubkey::new_from_array(*accounts.owner.key());
+    let destination = get_associated_token_address(&owner, &vault.collateral_mint)
+        .map_err(|_| ProgramError::InvalidSeeds)?;
+    key(accounts.destination, destination)?;
+    key(accounts.mint, vault.collateral_mint)?;
+    if !accounts.mint.is_owned_by(SPL_TOKEN_PROGRAM_ID.as_array()) {
+        return Err(ProgramError::IllegalOwner);
+    }
+    let mint_data = accounts.mint.try_borrow_data()?;
+    if mint_data.len() != 82 || mint_data[45] != 1 {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let decimals = mint_data[44];
+    drop(mint_data);
+    if vault.collateral_balance(accounts.collateral)? < amount {
+        return Err(ProgramError::InsufficientFunds);
+    }
+    if amount > 0 {
+        vault.signed(accounts.authority, accounts.trader, |signers| {
+            TransferChecked {
+                from: accounts.collateral,
+                mint: accounts.mint,
+                to: accounts.destination,
+                authority: accounts.authority,
+                amount,
+                decimals,
+            }
+            .invoke_signed(signers)
+        })?;
+    }
+    Ok(())
 }
 
 fn verify_phoenix_exit(

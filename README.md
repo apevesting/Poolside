@@ -6,7 +6,7 @@ Poolside is a shared trading vault built on Solana. A manager picks a basket of 
 
 | | Devnet demo | Mainnet integration |
 | --- | --- | --- |
-| Deposits | Test SOL | Phoenix's canonical SPL collateral |
+| User funds | Test SOL | USDC planned. The current contract accepts Phoenix's canonical token. |
 | Execution | Simulated using Phoenix's live order book | Phoenix orders submitted through Rise |
 | Settlement | Estimated return submitted by the manager | Collateral actually returned to the vault |
 | Status | Deployed and tested with two wallets | Builds, with funding and refund tests passing locally. Full live trade flow and frontend wiring remain open. |
@@ -31,7 +31,7 @@ Open the URL Vite prints. The example environment points to the [deployed devnet
 4. **Close and settle.** The app estimates exits using the opposite side of the order book. The manager submits the simulated return. If it is positive, use **Fund payouts** to add test SOL to the payout reserve before closing.
 5. **Redeem.** After the cooldown, each participant selects **Withdraw settlement**. The contract pays the deposit adjusted for the simulated return and configured fee. The app links to each transaction on Solana Explorer.
 
-The devnet contract handles deposits, withdrawal permissions, fees, and cooldowns. Phoenix REST and WebSocket data supply prices. The simulation uses equal weights and simple price returns. The manager supplies the price samples and simulated return, and the contract caps that return at ±100%.
+The simulation uses equal weights and simple price returns, capped at ±100%.
 
 ## Deploy your own devnet program
 
@@ -46,9 +46,11 @@ Without a keypair path, the script creates or uses `.devnet/payer.json` and prin
 
 ## Mainnet process
 
+Poolside's planned mainnet deposits and withdrawals use **USDC**. Phoenix converts USDC to its canonical collateral token through Ember and converts it back on withdrawal. Poolside's current mainnet contract operates in the canonical token. The USDC conversion and wallet experience still need to be wired up. [Phoenix collateral documentation](https://docs.phoenix.trade/sdk/collateral.md)
+
 The [mainnet instruction guide](program/mainnet/README.md) documents the separate Pinocchio program and its transaction accounts. The intended flow is:
 
-1. **Initialize and fund.** Create a vault, configure the basket, fee, cooldown, and visibility, and create the vault's collateral token account. Depositors contribute the exchange's canonical collateral and receive shares. Funding-phase refunds return a participant's own uncommitted collateral.
+1. **Initialize and fund.** Create a vault, configure the basket, fee, cooldown, and visibility, and create the vault's collateral token account. Depositors receive shares for the collateral they contribute. Funding-phase refunds return a participant's own uncommitted collateral.
 2. **Register and activate.** Register a Phoenix trader for the vault's program-derived authority. Phoenix-authorized activation is a separate transaction. The vault verifies readiness before entering the trading phase.
 3. **Open and close positions.** Move collateral into Phoenix and use Rise to send price-bounded orders. During closing, orders can only reduce positions. Actual fills determine the position and execution price.
 4. **Return collateral and settle.** Withdraw collateral from Phoenix. Settlement checks the trader, active position data, and withdrawal queue. The vault snapshots returned collateral and starts the cooldown after the exit is clear.

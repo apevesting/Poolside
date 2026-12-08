@@ -2,13 +2,13 @@
 
 Build with `cargo build-sbf --manifest-path program/mainnet/Cargo.toml`. This is a separate program from the devnet simulation. Every instruction requires the production Phoenix global configuration, and the program verifies its address and owner.
 
-The program holds the exchange's canonical collateral in the vault authority's SPL token account. The authority is derived from `["phoenix-vault", vault]`. The depositor receipt is derived from `["phoenix-receipt", vault, owner]`. The trader is Phoenix's default (0, 0) trader for the vault authority. Create the vault authority's associated token account before funding.
+The planned user-facing asset is USDC. The Ember conversion layer is pending. The program holds the exchange's canonical collateral in the vault authority's SPL token account. The authority is derived from `["phoenix-vault", vault]`. The depositor receipt is derived from `["phoenix-receipt", vault, owner]`. The trader is Phoenix's default (0, 0) trader for the vault authority. Create the vault authority's associated token account before funding.
 
 Each instruction begins with a one-byte tag. Its account prefix is the actor signer, writable program-owned vault account, and Phoenix global config. During initialization, the new vault account also signs. Numeric data is little-endian. Phoenix program, log authority, and the dynamic trader accounts come from Rise's production account definitions.
 
 | Tag | Action | Payload | Accounts following the prefix |
 | --- | --- | --- | --- |
-| 0 | Initialize | Borsh: cooldown seconds u32, fee bps u16, market vector and private bool. Each market has order book key, spline key, short bool, max base lots u64. Allocate 1024 bytes to include the six-member allowlist. | None. Allocate a zeroed program-owned account of 1024 bytes in the same transaction. |
+| 0 | Initialize | Borsh: cooldown seconds u32, fee bps u16, market vector and private bool. Each market has order book key, spline key, short bool, max base lots u64. | None. Allocate a zeroed program-owned account of 1024 bytes in the same transaction. |
 | 1 | Fund | Amount u64 in token base units | Receipt, source ATA, vault ATA, mint, SPL Token program, System program |
 | 2 | Register trader | None | Phoenix, log authority, vault authority, trader, System program |
 | 3 | Start trading | None | Phoenix trader account, which must be activated |
@@ -24,7 +24,7 @@ Each instruction begins with a one-byte tag. Its account prefix is the actor sig
 
 Opening requires the configured size to fill in full at or within the supplied price bound. Closing uses reduce-only orders and allows smaller chunks. Settlement checks the canonical trader index and active trader buffers for remaining positions or collateral and checks the withdrawal queue. The complete Phoenix exit flow still needs fixture testing. Each depositor redeems once using the final vault balance, the original total shares, and the configured cooldown and fee.
 
-Deployment is pending. The current site targets devnet. Before enabling mainnet, complete the frontend integration, Phoenix delegated activation and cleanup, public/private parity, and a full Phoenix fixture run. Include no-liquidity opens, partial liquidation, queued withdrawals, and duplicate claims. Private vaults enforce their allowlist and depositors can refund their own tokens while funding. The manager can collect retained fees after all shares are redeemed.
+Deployment is pending. The current site targets devnet. Before enabling mainnet, complete the frontend integration, Phoenix delegated activation and cleanup, public/private parity, and a full Phoenix fixture run. Include no-liquidity opens, partial liquidation, queued withdrawals, and duplicate claims.
 
 Phoenix delegated activation still requires an external Phoenix-authorized transaction. The start-trading instruction checks that the canonical trader is ready. The manager can submit reduce-only close orders, but automatic position cleanup and the cold-trader transition still need fixture verification.
 

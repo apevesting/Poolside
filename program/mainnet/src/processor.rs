@@ -518,36 +518,18 @@ fn refund(
         .checked_sub(amount)
         .ok_or(ProgramError::ArithmeticOverflow)?;
     key(token_program, SPL_TOKEN_PROGRAM_ID)?;
-    key(mint, vault.collateral_mint)?;
-    if !mint.is_owned_by(SPL_TOKEN_PROGRAM_ID.as_array()) {
-        return Err(ProgramError::IllegalOwner);
-    }
-    let destination_key = get_associated_token_address(
-        &Pubkey::new_from_array(*actor.key()),
-        &vault.collateral_mint,
-    )
-    .map_err(|_| ProgramError::InvalidSeeds)?;
-    key(destination, destination_key)?;
-    if vault.collateral_balance(collateral)? < amount {
-        return Err(ProgramError::InsufficientFunds);
-    }
-    let bytes = mint.try_borrow_data()?;
-    if bytes.len() != 82 || bytes[45] != 1 {
-        return Err(ProgramError::InvalidAccountData);
-    }
-    let decimals = bytes[44];
-    drop(bytes);
-    vault.signed(authority, trader, |signers| {
-        TransferChecked {
-            from: collateral,
-            mint,
-            to: destination,
+    lifecycle::transfer_collateral(
+        &RedemptionAccounts {
+            vault,
+            owner: actor,
             authority,
-            amount,
-            decimals,
-        }
-        .invoke_signed(signers)
-    })?;
+            trader,
+            collateral,
+            mint,
+            destination,
+        },
+        amount,
+    )?;
     receipt.shares = remaining;
     round.shares = shares;
     round.remaining_shares = shares;
@@ -567,35 +549,17 @@ fn collect_fees(
         return Err(ProgramError::InvalidArgument);
     }
     key(token_program, SPL_TOKEN_PROGRAM_ID)?;
-    key(mint, vault.collateral_mint)?;
-    if !mint.is_owned_by(SPL_TOKEN_PROGRAM_ID.as_array()) {
-        return Err(ProgramError::IllegalOwner);
-    }
-    let destination_key = get_associated_token_address(
-        &Pubkey::new_from_array(*manager.key()),
-        &vault.collateral_mint,
-    )
-    .map_err(|_| ProgramError::InvalidSeeds)?;
-    key(destination, destination_key)?;
-    let amount = vault.collateral_balance(collateral)?;
-    let data = mint.try_borrow_data()?;
-    if data.len() != 82 || data[45] != 1 {
-        return Err(ProgramError::InvalidAccountData);
-    }
-    let decimals = data[44];
-    drop(data);
-    if amount > 0 {
-        vault.signed(authority, trader, |signers| {
-            TransferChecked {
-                from: collateral,
-                mint,
-                to: destination,
-                authority,
-                amount,
-                decimals,
-            }
-            .invoke_signed(signers)
-        })?;
-    }
+    lifecycle::transfer_collateral(
+        &RedemptionAccounts {
+            vault,
+            owner: manager,
+            authority,
+            trader,
+            collateral,
+            mint,
+            destination,
+        },
+        vault.collateral_balance(collateral)?,
+    )?;
     Ok(())
 }
