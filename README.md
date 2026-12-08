@@ -56,6 +56,8 @@ npm run build
 
 Without a keypair path, the script creates or uses `.devnet/payer.json` and prints its public address so you can fund it. It saves the deployed program ID in `.env.local`. Restart Vite after deployment. To host the demo, publish `dist/` or set `VITE_VAULT_PROGRAM_ID` in your host's build settings before running `npm run build`. Share the hosted URL so invite links open for other users.
 
+For Railway, set `VITE_VAULT_PROGRAM_ID` and `VITE_SOLANA_RPC` on the service and rebuild. Vite puts browser configuration into the public bundle. The program address and public RPC URL are safe to share. Keep wallet keypairs, private RPC credentials, and seed phrases out of `VITE_*` and outside the repository. Production assets are minified and ship without source maps.
+
 ## Mainnet process
 
 Poolside's planned mainnet deposits and withdrawals use **USDC**. Phoenix converts USDC to its canonical collateral token through Ember and converts it back on withdrawal. Poolside's current mainnet contract operates in the canonical token. The USDC conversion and wallet experience still need to be wired up. [Phoenix collateral documentation](https://docs.phoenix.trade/sdk/collateral.md)
