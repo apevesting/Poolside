@@ -55,8 +55,8 @@ $('app').innerHTML = `
 <div id="featured-pool"></div><div class="pool-filters"><label>Search pools<input id="pool-search" type="search" placeholder="Name or market"></label><label>Status<select id="pool-filter"><option value="all">All statuses</option><option value="funding">Accepting deposits</option><option value="trading">Trading</option><option value="settled">Settled</option></select></label><button id="reload-directory" type="button">Refresh</button></div>
 <div id="directory" aria-live="polite"></div><p id="pool-filter-empty" hidden>No pools match these filters.</p>
 <p id="status" role="status"></p><div id="receipt"></div></section></main>
-<dialog id="create-dialog" class="pool-dialog" aria-labelledby="create-title"><header><h2 id="create-title">Create a pool</h2><form method="dialog"><button aria-label="Close create pool">×</button></form></header><form id="create"><label>Pool name<input name="name" maxlength="32" required></label><label>Visibility<select name="visibility"><option value="0">Public</option><option value="1">Private · invited wallets only</option></select></label><div class="vault-settings"><label>Withdrawal fee (%)<input name="fee" type="number" min="0" max="10" step="0.01" value="0" required></label></div><fieldset><legend>Basket</legend><label>Search Phoenix markets<input id="market-search" placeholder="Symbol, name, or asset class" autocomplete="off"></label><div id="market-results"></div><ul id="basket-list"></ul><p id="allocation-total"></p></fieldset><button type="submit">Create pool</button></form><p id="create-status" role="status"></p><div class="dialog-receipt" id="create-receipt"></div></dialog>
-<dialog id="details-dialog" class="pool-dialog" aria-labelledby="vault-name"><header><strong>Pool details</strong><div class="pool-header-actions"><a id="address" target="_blank" rel="noopener noreferrer" aria-label="View pool account on Solana Explorer (opens in a new tab)">View transaction ↗</a><form method="dialog"><button aria-label="Close pool details">×</button></form></div></header><div id="vault"></div><p id="details-status" role="status"></p><div class="dialog-receipt" id="details-receipt"></div></dialog>
+<dialog id="create-dialog" class="pool-dialog" aria-labelledby="create-title"><header><h2 id="create-title">Create a pool</h2><form method="dialog"><button aria-label="Close create pool">×</button></form></header><form id="create"><label>Pool name<input name="name" maxlength="32" required></label><label>Visibility<select name="visibility"><option value="0">Public</option><option value="1">Private · invited wallets only</option></select></label><div class="vault-settings"><label>Withdrawal fee (%)<input name="fee" type="number" min="0" max="10" step="0.01" value="0" required></label></div><fieldset><legend>Basket</legend><label>Search Phoenix markets<input id="market-search" placeholder="Symbol, name, or asset class" autocomplete="off"></label><div id="market-results"></div><div id="allocation-editor"></div><ul id="basket-list"></ul></fieldset><button type="submit">Create pool</button></form><p id="create-status" role="status"></p><div class="dialog-receipt" id="create-receipt"></div></dialog>
+<dialog id="details-dialog" class="pool-dialog" aria-labelledby="vault-name"><header><div class="pool-header-title"><strong>Pool details</strong><button id="share" type="button" class="pool-icon-button" aria-label="Copy invite link" title="Copy invite link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1.5l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1-.5l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7"/></svg></button><button id="refresh" type="button" class="pool-icon-button" aria-label="Refresh pool" title="Refresh pool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2.3L20 12M4 12l2.8 5.3A7 7 0 0 0 18.4 15"/></svg></button></div><div class="pool-header-actions"><a id="address" target="_blank" rel="noopener noreferrer" aria-label="View pool account on Solana Explorer (opens in a new tab)">View transaction ↗</a><form method="dialog"><button aria-label="Close pool details">×</button></form></div></header><div id="vault"></div><p id="details-status" role="status"></p><div class="dialog-receipt" id="details-receipt"></div></dialog>
 <dialog id="guide-dialog" class="pool-dialog" aria-labelledby="guide-title"><header><h2 id="guide-title">How Poolside works</h2><form method="dialog"><button aria-label="Close guide">×</button></form></header><div class="pool-guide">
 <p>Poolside uses test SOL on Solana devnet and simulates trades with live Phoenix prices. On Solana mainnet, pools will use USDC, and creators will manage them the same way.</p>
 <ol>
@@ -361,10 +361,6 @@ function equalWeights() {
   const base = Math.floor(100 / basket.size);
   [...basket.keys()].forEach((symbol, index) => weights.set(symbol, base + (index < 100 % basket.size ? 1 : 0)));
 }
-function updateAllocation() {
-  const sum = [...weights.values()].reduce((total, value) => total + value, 0);
-  $('allocation-total').textContent = basket.size ? `${sum}% allocated · must equal 100%` : '';
-}
 
 function renderPerformance(target, pool, address, contribution = 0n) {
   if (!target || !pool) return;
@@ -430,9 +426,7 @@ function renderVault() {
   const gross = deposit * BigInt(10000 + vault.performance) / 10000n;
   const payout = gross - gross * BigInt(vault.fee) / 10000n;
   target.innerHTML = `<div class="pool-detail-heading"><div><small>${vault.private ? 'Private pool' : 'Public pool'}</small><h2 id="vault-name"></h2></div><div class="pool-head-metrics"><span class="pool-stage ${stage.kind}">${stage.label}</span><p id="pnl" class="pool-performance pool-head-return"></p></div></div>
-  <div class="allocation" id="vault-legs" aria-label="Basket allocations"></div>
-  <div class="pool-balances"><div><small>Pooled · test SOL</small><strong id="vault-total"></strong></div><div><small>Your deposit · test SOL</small><strong id="vault-share"></strong></div></div>
-  <div class="pool-tools actions"><button id="share">Copy invite link</button><button id="refresh">Refresh</button></div>
+  <section class="pool-overview" aria-label="Pool allocation and deposits"><div id="vault-legs"></div><div class="pool-balances"><div><small>Pooled · test SOL</small><strong id="vault-total"></strong></div><div><small>Your deposit · test SOL</small><strong id="vault-share"></strong></div></div></section>
   ${depositStatus ? `<p class="pool-notice">${depositStatus}</p>` : ''}<p id="terms"></p>
   ${vault.entry ? '<div class="pool-positions"><h3>Paper positions</h3><p id="initial-balance"></p><ul id="entry-log"></ul></div>' : ''}
   ${canDeposit || canWithdraw || canFundReserve ? `<form id="fund"><label>Amount in devnet SOL<input name="amount" type="number" min="0.000000001" step="0.000000001" required></label><div class="actions">${canDeposit ? '<button value="1">Deposit</button>' : ''}${canWithdraw ? '<button value="2">Withdraw</button>' : ''}${canFundReserve ? '<button value="7">Fund payouts</button>' : ''}</div></form>` : ''}
@@ -494,7 +488,7 @@ function renderVault() {
       await refresh();
     });
   };
-  $('vault-legs').replaceChildren(allocationStrip(vault.details));
+  $('vault-legs').replaceChildren(allocationChart(vault.details));
   $('vault-total').textContent = format(Number(vault.total) / 1e9);
   $('vault-share').textContent = format(Number(deposit) / 1e9);
   $('address').href = explorer('address/' + selected);
@@ -636,8 +630,11 @@ function renderPicker() {
   }
 }
 function renderBasket() {
-  $('basket-list').replaceChildren(...[...basket].map(([symbol, side]) => {
+  renderAllocationEditor();
+  $('basket-list').replaceChildren(...[...basket].map(([symbol, side], index) => {
     const row = document.createElement('li');
+    row.className = 'basket-item';
+    row.dataset.color = String(index % 8);
     const name = document.createElement('strong');
     name.textContent = symbol;
     const direction = document.createElement('div');
@@ -667,25 +664,106 @@ function renderBasket() {
     remove.onclick = () => { basket.delete(symbol); equalWeights(); renderBasket(); };
     const quote = document.createElement('small');
     quote.dataset.quote = symbol;
-    const weight = document.createElement('input');
-    weight.type = 'number';
-    weight.min = '1';
-    weight.max = '100';
-    weight.required = true;
-    weight.value = String(weights.get(symbol));
-    weight.setAttribute('aria-label', symbol + ' allocation in percent');
-    weight.oninput = () => { weights.set(symbol, Number(weight.value)); updateAllocation(); };
-    const allocationField = document.createElement('label');
-    allocationField.className = 'allocation-field';
-    allocationField.append(weight, '%');
-    row.append(name, direction, allocationField, remove, quote);
+    const weight = document.createElement('span');
+    weight.className = 'allocation-value';
+    weight.dataset.allocation = symbol;
+    weight.textContent = weights.get(symbol) + '%';
+    row.append(name, direction, weight, remove, quote);
     return row;
   }));
-  updateAllocation();
   renderPicker();
   syncBooks();
   updateMarkets();
   void rest();
+}
+function renderAllocationEditor() {
+  const root = $('allocation-editor');
+  const symbols = [...basket.keys()];
+  root.replaceChildren();
+  if (!symbols.length) return;
+  const title = document.createElement('div');
+  title.className = 'allocation-editor-title';
+  title.innerHTML = '<strong>Allocation</strong><span>100% total</span>';
+  const bar = document.createElement('div');
+  bar.className = 'allocation-bar';
+  const segments = symbols.map((symbol, index) => {
+    const segment = document.createElement('div');
+    segment.className = 'allocation-segment';
+    segment.style.setProperty('--segment', index);
+    segment.setAttribute('aria-hidden', 'true');
+    const text = document.createElement('span');
+    text.className = 'allocation-segment-label';
+    const name = document.createElement('strong');
+    name.textContent = symbol;
+    const amount = document.createElement('span');
+    amount.className = 'allocation-segment-value';
+    text.append(name, amount);
+    segment.append(text);
+    bar.append(segment);
+    return segment;
+  });
+  const handles = symbols.slice(0, -1).map((symbol, index) => {
+    const next = symbols[index + 1];
+    const handle = document.createElement('button');
+    handle.type = 'button';
+    handle.className = 'allocation-handle';
+    handle.setAttribute('role', 'slider');
+    handle.setAttribute('aria-label', `Adjust ${symbol} and ${next} allocations`);
+    const setWeight = value => {
+      const total = weights.get(symbol) + weights.get(next);
+      const first = Math.max(1, Math.min(total - 1, Math.round(value)));
+      weights.set(symbol, first);
+      weights.set(next, total - first);
+      paint();
+    };
+    handle.onpointerdown = event => {
+      event.preventDefault();
+      handle.focus();
+      handle.setPointerCapture(event.pointerId);
+      const move = current => {
+        const bounds = bar.getBoundingClientRect();
+        const preceding = symbols.slice(0, index).reduce((sum, item) => sum + weights.get(item), 0);
+        setWeight((current.clientX - bounds.left) / bounds.width * 100 - preceding);
+      };
+      handle.onpointermove = move;
+      handle.onpointerup = handle.onpointercancel = () => { handle.onpointermove = null; };
+      move(event);
+    };
+    handle.onkeydown = event => {
+      const step = event.shiftKey ? 10 : 1;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') setWeight(weights.get(symbol) - step);
+      else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') setWeight(weights.get(symbol) + step);
+      else if (event.key === 'Home') setWeight(1);
+      else if (event.key === 'End') setWeight(weights.get(symbol) + weights.get(next) - 1);
+      else return;
+      event.preventDefault();
+    };
+    bar.append(handle);
+    return handle;
+  });
+  const hint = document.createElement('p');
+  hint.className = 'allocation-hint';
+  hint.textContent = symbols.length > 1 ? 'Drag the dividers to adjust the split. Use arrow keys for 1% changes.' : 'Add another market to adjust the split.';
+  root.append(title, bar, hint);
+  function paint() {
+    let cumulative = 0;
+    symbols.forEach((symbol, index) => {
+      const value = weights.get(symbol);
+      segments[index].style.width = value + '%';
+      segments[index].querySelector('.allocation-segment-value').textContent = value + '%';
+      cumulative += value;
+      const label = [...$('basket-list').querySelectorAll('[data-allocation]')].find(item => item.dataset.allocation === symbol);
+      if (label) label.textContent = value + '%';
+      if (handles[index]) {
+        handles[index].style.left = cumulative + '%';
+        handles[index].setAttribute('aria-valuemin', '1');
+        handles[index].setAttribute('aria-valuemax', String(value + weights.get(symbols[index + 1]) - 1));
+        handles[index].setAttribute('aria-valuenow', String(value));
+        handles[index].setAttribute('aria-valuetext', `${symbol} ${value}%, ${symbols[index + 1]} ${weights.get(symbols[index + 1])}%`);
+      }
+    });
+  }
+  paint();
 }
 function applyPoolFilters() {
   const search = $('pool-search').value.trim().toLowerCase();
@@ -713,6 +791,50 @@ function allocationStrip(details) {
     list.append(leg);
   });
   return list;
+}
+
+function allocationChart(details) {
+  const colors = ['#439276', '#e4bf54', '#77a7a4', '#d98b72', '#8c9f68', '#b69bce', '#d5a75f', '#7e9cb5'];
+  const container = document.createElement('div');
+  container.className = 'allocation-chart';
+  const chart = document.createElement('div');
+  chart.className = 'allocation-pie';
+  chart.setAttribute('aria-hidden', 'true');
+  let offset = 0;
+  const stops = details.legs.map((_, index) => {
+    const start = offset;
+    const percentage = allocation(details, index) * 100;
+    offset += percentage;
+    if (percentage >= 10) {
+      const angle = (start + percentage / 2) * Math.PI / 50 - Math.PI / 2;
+      const radius = percentage >= 99.99 ? 0 : .32;
+      const text = document.createElement('span');
+      text.className = 'allocation-pie-label';
+      text.style.left = (50 + Math.cos(angle) * radius * 100) + '%';
+      text.style.top = (50 + Math.sin(angle) * radius * 100) + '%';
+      text.textContent = format(percentage) + '%';
+      chart.append(text);
+    }
+    return `${colors[index % colors.length]} ${start}% ${offset}%`;
+  });
+  chart.style.background = `conic-gradient(${stops.join(', ')})`;
+  const list = document.createElement('ul');
+  list.className = 'allocation-legend';
+  details.legs.forEach(([symbol, side], index) => {
+    const item = document.createElement('li');
+    const swatch = document.createElement('span');
+    swatch.className = 'allocation-legend-swatch';
+    swatch.style.background = colors[index % colors.length];
+    swatch.setAttribute('aria-hidden', 'true');
+    const label = document.createElement('span');
+    label.textContent = `${symbol} · ${side === 1 ? 'Long' : 'Short'}`;
+    const weight = document.createElement('strong');
+    weight.textContent = `${format(allocation(details, index) * 100)}%`;
+    item.append(swatch, label, weight);
+    list.append(item);
+  });
+  container.append(chart, list);
+  return container;
 }
 
 async function listVaults() {
