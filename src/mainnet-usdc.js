@@ -1,12 +1,17 @@
 // Transaction builders for the experimental mainnet vault. Amounts use token base units.
 import {Buffer} from 'buffer';
-import {PublicKey, SystemProgram, TransactionInstruction} from '@solana/web3.js';
+import {PublicKey, SystemProgram, Transaction, TransactionInstruction} from '@solana/web3.js';
+import {SOLANA_MAINNET_CHAIN} from '@solana/wallet-standard-chains';
+import {SolanaSignTransaction, SolanaSignAndSendTransaction} from '@solana/wallet-standard-features';
+import bs58 from 'bs58';
 import {TOKEN_PROGRAM_ID, getAssociatedTokenAddressSync, createAssociatedTokenAccountIdempotentInstruction, createApproveInstruction, createRevokeInstruction} from '@solana/spl-token';
 
 const PHOENIX = new PublicKey('EtrnLzgbS7nMMy5fbD42kXiUzGg8XQzJ972Xtk1cjWih');
 const CONFIG = new PublicKey('2zskx2iyCvb6Stg7RBZkt1f6MrF4dpYtMG3yMvKwqtUZ');
 const EMBER = new PublicKey('EMBERpYNE6ehWmXymZZS2skiFmCa9V5dp14e1iduM5qy');
 const USDC = new PublicKey('EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v');
+const CANONICAL = new PublicKey('PhUsd11YkbjSaWjFncfAAmatntsjx3MgDR9B6g1ks3A');
+const MAINNET_GENESIS = '5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 const emberState = PublicKey.findProgramAddressSync([PHOENIX.toBuffer(), Buffer.from('state')], EMBER)[0];
 const emberVault = PublicKey.findProgramAddressSync([PHOENIX.toBuffer(), Buffer.from('vault')], EMBER)[0];
 const meta = (pubkey, isWritable = false, isSigner = false) => ({pubkey, isWritable, isSigner});
@@ -50,4 +55,31 @@ export function buildUsdcWithdrawal(params, amount, {settled = false} = {}) {
   const a = accounts(params);
   return [createAta(a, a.canonicalMint, a.owner), createAta(a, USDC, a.owner), pool(a, settled ? 13 : 11, amount),
     createApproveInstruction(a.userToken, emberState, a.owner, amount), ember(a, 'withdraw', amount), createRevokeInstruction(a.userToken, a.owner)];
+}
+
+// This is a mainnet-only submission helper for a future mainnet UI. The
+// caller must use the wallet's current connected account and show the amount.
+export async function submitUsdcTransaction({connection, wallet, account, programId, vault, amount, action}) {
+  if (!['deposit', 'refund', 'redeem'].includes(action)) throw new Error('Unknown pool action.');
+  if (!account?.chains?.includes(SOLANA_MAINNET_CHAIN)) throw new Error('Connect a mainnet wallet account.');
+  if (await connection.getGenesisHash() !== MAINNET_GENESIS) throw new Error('The configured RPC is not Solana mainnet.');
+  const [config, program] = await Promise.all([connection.getAccountInfo(CONFIG), connection.getAccountInfo(programId)]);
+  if (!config?.owner.equals(PHOENIX) || !program?.executable) throw new Error('Mainnet pool or Phoenix configuration is unavailable.');
+  const owner = new PublicKey(account.address);
+  const params = {programId, vault, owner, canonicalMint:CANONICAL};
+  const instructions = action === 'deposit' ? buildUsdcDeposit(params, amount) : buildUsdcWithdrawal(params, amount, {settled:action === 'redeem'});
+  const block = await connection.getLatestBlockhash('confirmed');
+  const transaction = new Transaction({feePayer:owner, blockhash:block.blockhash, lastValidBlockHeight:block.lastValidBlockHeight}).add(...instructions);
+  const input = {account, chain:SOLANA_MAINNET_CHAIN, transaction:transaction.serialize({requireAllSignatures:false})};
+  let signature;
+  if (account.features.includes(SolanaSignTransaction) && wallet.features[SolanaSignTransaction]) {
+    const [{signedTransaction}] = await wallet.features[SolanaSignTransaction].signTransaction(input);
+    signature = await connection.sendRawTransaction(signedTransaction);
+  } else if (account.features.includes(SolanaSignAndSendTransaction) && wallet.features[SolanaSignAndSendTransaction]) {
+    const [result] = await wallet.features[SolanaSignAndSendTransaction].signAndSendTransaction(input);
+    signature = bs58.encode(result.signature);
+  } else throw new Error('This wallet cannot sign Solana transactions.');
+  const result = await connection.confirmTransaction({...block, signature}, 'confirmed');
+  if (result.value.err) throw new Error(`Mainnet transaction failed: ${signature}`);
+  return signature;
 }

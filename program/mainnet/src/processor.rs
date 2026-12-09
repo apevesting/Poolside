@@ -1,7 +1,9 @@
 //! Account ordering is documented alongside the mainnet program.
 
 use borsh::BorshDeserialize;
-use phoenix_rise_accounts::global_config::GlobalConfig;
+use phoenix_rise_accounts::{
+    global_config::GlobalConfig, orderbook::Orderbook, perp_asset_map::PerpAssetMap,
+};
 use phoenix_rise_ix::{
     constants::{
         get_associated_token_address, PROD_PHOENIX_GLOBAL_CONFIGURATION, PROD_PHOENIX_PROGRAM_ID,
@@ -17,7 +19,7 @@ use pinocchio::{
     instruction::{Seed, Signer},
     program_error::ProgramError,
     pubkey::Pubkey as RawKey,
-    sysvars::{rent::Rent, Sysvar},
+    sysvars::{clock::Clock, rent::Rent, Sysvar},
     ProgramResult,
 };
 use pinocchio_system::instructions::CreateAccount;
@@ -193,11 +195,7 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
                 .get(position)
                 .ok_or(ProgramError::InvalidArgument)?;
             let bit = 1u8 << position;
-            if !round.phoenix_funded
-                || lots == 0
-                || lots > market.lots
-                || (!closing && lots != market.lots)
-            {
+            if !round.phoenix_funded || lots == 0 || lots > market.lots {
                 return Err(ProgramError::InvalidArgument);
             }
             if (!closing && (round.phase != Phase::Trading || round.opened & bit != 0))
@@ -210,6 +208,13 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
                 return Err(ProgramError::NotEnoughAccountKeys);
             };
             let (gti, atb) = split_arenas(arenas, &ticks_a[16..])?;
+            if !closing {
+                let expected =
+                    allocated_lots(exchange, asset_map, book, market, round.shares, ticks)?;
+                if lots != expected {
+                    return Err(ProgramError::InvalidArgument);
+                }
+            }
             trade(
                 &vault,
                 &PlaceMarketOrder {
@@ -247,6 +252,7 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
                 closing,
             )?;
             if !closing {
+                round.markets[position].lots = lots;
                 round.opened |= bit;
             }
         }
@@ -352,6 +358,121 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
         _ => return Err(ProgramError::InvalidInstructionData),
     }
     store_state(state, &round)
+}
+
+// Size each opening at 1x the original pooled collateral, using the Phoenix
+// mark and tick size. Rounding down avoids spending beyond the target budget.
+fn allocated_lots(
+    exchange: &AccountInfo,
+    asset_map: &AccountInfo,
+    book: &AccountInfo,
+    market: &Market,
+    shares: u64,
+    limit_ticks: u64,
+) -> Result<u64, ProgramError> {
+    if !asset_map.is_owned_by(PROD_PHOENIX_PROGRAM_ID.as_array())
+        || !book.is_owned_by(PROD_PHOENIX_PROGRAM_ID.as_array())
+    {
+        return Err(ProgramError::IllegalOwner);
+    }
+    key(book, Pubkey::new_from_array(market.orderbook))?;
+    let exchange_data = exchange.try_borrow_data()?;
+    let config = GlobalConfig::try_from_account_bytes(&exchange_data)
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    if asset_map.key() != &config.perp_asset_map_key() || config.quote_decimals() != 6 {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let book_data = book.try_borrow_data()?;
+    let orderbook = Orderbook::try_from_account_bytes(&book_data)
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    let symbol = orderbook
+        .header()
+        .asset_symbol()
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    let map_data = asset_map.try_borrow_data()?;
+    let map = PerpAssetMap::try_from_account_bytes(&map_data)
+        .map_err(|_| ProgramError::InvalidAccountData)?;
+    let entry = map
+        .find_by_symbol(symbol.as_str())
+        .map_err(|_| ProgramError::InvalidAccountData)?
+        .ok_or(ProgramError::InvalidAccountData)?;
+    let params = entry.metadata.static_market_params();
+    if params.market_account != *book.key()
+        || params.tick_size != orderbook.header().tick_size_in_quote_lots_per_base_lot
+    {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let price = entry.metadata.oracle_price().mark_price.price;
+    let slot = Clock::get()?.slot;
+    if price.slot > slot || slot - price.slot > 150 {
+        return Err(ProgramError::InvalidAccountData);
+    }
+    let mark = u128::from(price.ticks.as_inner());
+    let limit = u128::from(limit_ticks);
+    if limit * 100 < mark * 95 || limit * 100 > mark * 105 {
+        return Err(ProgramError::InvalidArgument);
+    }
+    calculate_allocated_lots(
+        shares,
+        market.allocation_bps,
+        price.ticks.as_inner(),
+        params.tick_size.as_inner(),
+        market.lots,
+    )
+}
+
+fn calculate_allocated_lots(
+    shares: u64,
+    allocation_bps: u16,
+    mark_ticks: u64,
+    tick_size: u64,
+    max_lots: u64,
+) -> Result<u64, ProgramError> {
+    let price = u128::from(mark_ticks)
+        .checked_mul(u128::from(tick_size))
+        .ok_or(ProgramError::ArithmeticOverflow)?;
+    if price == 0 || allocation_bps == 0 || allocation_bps > 10_000 {
+        return Err(ProgramError::InvalidArgument);
+    }
+    let budget = u128::from(shares) * u128::from(allocation_bps) / 10_000;
+    let lots = u64::try_from(budget / price).map_err(|_| ProgramError::ArithmeticOverflow)?;
+    if lots == 0 || lots > max_lots {
+        return Err(ProgramError::InvalidArgument);
+    }
+    Ok(lots)
+}
+
+#[cfg(test)]
+mod allocation_tests {
+    use super::calculate_allocated_lots;
+
+    #[test]
+    fn opening_size_tracks_pool_and_target() {
+        assert_eq!(
+            calculate_allocated_lots(1_000_000, 2500, 10, 1000, 100),
+            Ok(25)
+        );
+        assert_eq!(
+            calculate_allocated_lots(2_000_000, 2500, 10, 1000, 100),
+            Ok(50)
+        );
+        assert_eq!(
+            calculate_allocated_lots(1_000_000, 7500, 10, 1000, 100),
+            Ok(75)
+        );
+        assert_eq!(
+            calculate_allocated_lots(1_000_001, 2500, 10, 1000, 100),
+            Ok(25)
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_prices_sizes_and_caps() {
+        assert!(calculate_allocated_lots(1_000_000, 2500, 0, 1000, 100).is_err());
+        assert!(calculate_allocated_lots(1_000_000, 0, 10, 1000, 100).is_err());
+        assert!(calculate_allocated_lots(1, 2500, 10, 1000, 100).is_err());
+        assert!(calculate_allocated_lots(1_000_000, 2500, 10, 1000, 24).is_err());
+    }
 }
 
 fn canonical_mint(exchange: &AccountInfo) -> Result<Pubkey, ProgramError> {

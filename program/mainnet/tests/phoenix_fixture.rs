@@ -1,3 +1,8 @@
+use phoenix_rise_ix::{
+    constants::get_ember_state_address,
+    ember_deposit::{create_ember_deposit_ix, EmberDepositParams},
+    ember_withdraw::{create_ember_withdraw_ix, EmberWithdrawParams},
+};
 use phoenix_rise_litesvm_test::{SdkLocalnetContext, SdkLocalnetProgram, SdkLocalnetProgramPaths};
 use solana_account::Account;
 use solana_instruction::{AccountMeta, Instruction};
@@ -116,7 +121,7 @@ fn private_vault_invites_and_funding_rules_run_with_phoenix() {
     let mut source_data = vec![0u8; 165];
     source_data[..32].copy_from_slice(mint.as_ref());
     source_data[32..64].copy_from_slice(stranger_key.as_ref());
-    source_data[64..72].copy_from_slice(&10_000u64.to_le_bytes());
+    source_data[64..72].copy_from_slice(&0u64.to_le_bytes());
     source_data[108] = 1;
     context
         .svm
@@ -149,16 +154,45 @@ fn private_vault_invites_and_funding_rules_run_with_phoenix() {
         accounts: fund_accounts,
         data: [vec![1], 5000u64.to_le_bytes().to_vec()].concat(),
     };
+    let usdc_mint = context.fake_usdc_mint();
+    let usdc_ata: Pubkey = stranger.fake_usdc_token_account.parse().unwrap();
+    let mut usdc_account = context.svm.get_account(&usdc_ata).unwrap();
+    usdc_account.data[64..72].copy_from_slice(&10_000u64.to_le_bytes());
+    context.svm.set_account(usdc_ata, usdc_account).unwrap();
+    let initial_usdc = context.token_amount(&usdc_ata);
+    let convert_deposit: Instruction = create_ember_deposit_ix(
+        EmberDepositParams::builder()
+            .trader(stranger_key)
+            .usdc_mint(usdc_mint)
+            .canonical_mint(mint)
+            .trader_usdc_account(usdc_ata)
+            .trader_phoenix_account(depositor_ata)
+            .amount(5000)
+            .build()
+            .unwrap(),
+    )
+    .unwrap()
+    .into();
     assert!(context
-        .try_send_instructions_with_metadata(vec![deposit.clone()], &stranger.seed)
+        .try_send_instructions_with_metadata(
+            vec![convert_deposit.clone(), deposit.clone()],
+            &stranger.seed
+        )
         .is_err());
+    assert_eq!(context.token_amount(&usdc_ata), initial_usdc);
+    assert_eq!(context.token_amount(&depositor_ata), 0);
     context.send_instructions(
         vec![invite(manager_key, stranger_key)],
         &manager.seed,
         "invite member",
     );
-    context.send_instructions(vec![deposit], &stranger.seed, "deposit");
+    context.send_instructions(
+        vec![convert_deposit, deposit],
+        &stranger.seed,
+        "USDC conversion and deposit",
+    );
     assert_eq!(context.token_amount(&vault_ata), 5000);
+    assert_eq!(context.token_amount(&usdc_ata), initial_usdc - 5000);
     let mut refund_accounts = prefix(stranger_key);
     refund_accounts.extend([
         AccountMeta::new(receipt, false),
@@ -191,9 +225,48 @@ fn private_vault_invites_and_funding_rules_run_with_phoenix() {
     assert!(context
         .try_send_instructions_with_metadata(vec![refund(5001)], &stranger.seed)
         .is_err());
-    context.send_instructions(vec![refund(3000)], &stranger.seed, "refund");
+    let ember_state = get_ember_state_address().unwrap();
+    let approve = Instruction {
+        program_id: token_program,
+        accounts: vec![
+            AccountMeta::new(depositor_ata, false),
+            AccountMeta::new_readonly(ember_state, false),
+            AccountMeta::new_readonly(stranger_key, true),
+        ],
+        data: [vec![4], 3000u64.to_le_bytes().to_vec()].concat(),
+    };
+    let convert_withdraw: Instruction = create_ember_withdraw_ix(
+        EmberWithdrawParams::builder()
+            .trader(stranger_key)
+            .usdc_mint(usdc_mint)
+            .canonical_mint(mint)
+            .trader_usdc_account(usdc_ata)
+            .trader_phoenix_account(depositor_ata)
+            .amount(Some(3000))
+            .build()
+            .unwrap(),
+    )
+    .unwrap()
+    .into();
+    let mut failing_conversion = convert_withdraw.clone();
+    failing_conversion.data[0] ^= 0xff;
+    assert!(context
+        .try_send_instructions_with_metadata(
+            vec![refund(3000), approve.clone(), failing_conversion],
+            &stranger.seed,
+        )
+        .is_err());
+    assert_eq!(context.token_amount(&vault_ata), 5000);
+    assert_eq!(context.token_amount(&depositor_ata), 0);
+    assert_eq!(context.token_amount(&usdc_ata), initial_usdc - 5000);
+    context.send_instructions(
+        vec![refund(3000), approve, convert_withdraw],
+        &stranger.seed,
+        "refund and USDC conversion",
+    );
     assert_eq!(context.token_amount(&vault_ata), 2000);
-    assert_eq!(context.token_amount(&depositor_ata), 8000);
+    assert_eq!(context.token_amount(&depositor_ata), 0);
+    assert_eq!(context.token_amount(&usdc_ata), initial_usdc - 2000);
     let state = context.account_data(&vault);
     assert!(state
         .windows(32)

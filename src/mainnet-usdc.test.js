@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Keypair} from '@solana/web3.js';
-import {buildUsdcDeposit, buildUsdcWithdrawal} from './mainnet-usdc.js';
+import {buildUsdcDeposit, buildUsdcWithdrawal, submitUsdcTransaction} from './mainnet-usdc.js';
 
 const params = Object.fromEntries(['programId', 'vault', 'owner', 'canonicalMint'].map(key => [key, Keypair.generate().publicKey]));
 test('deposit converts before funding in the same instruction sequence', () => {
@@ -11,6 +11,14 @@ test('deposit converts before funding in the same instruction sequence', () => {
   assert.equal(ixs[2].data.readBigUInt64LE(8), 123n);
   assert.equal(ixs[3].data[0], 1);
   assert.equal(ixs[3].data.readBigUInt64LE(1), 123n);
+});
+test('mainnet submission rejects a devnet RPC before requesting a signature', async () => {
+  let signed = false;
+  const connection = {getGenesisHash: async () => 'devnet'};
+  const wallet = {features: {'solana:signTransaction': {signTransaction: () => { signed = true; }}}};
+  const account = {address:params.owner.toBase58(), chains:['solana:mainnet'], features:['solana:signTransaction']};
+  await assert.rejects(submitUsdcTransaction({connection, wallet, account, programId:params.programId, vault:params.vault, amount:1n, action:'deposit'}), /not Solana mainnet/);
+  assert.equal(signed, false);
 });
 test('withdrawal transfers the exact payout before conversion and revokes approval', () => {
   for (const settled of [false, true]) {
