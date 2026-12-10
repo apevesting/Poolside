@@ -30,6 +30,7 @@ const basket = new Map();
 const weights = new Map();
 const leverageByMarket = new Map();
 let editingPool = null;
+let createStep = 0;
 const markets = new Map();
 const prices = new Map();
 let updatePoolChart;
@@ -54,10 +55,31 @@ $('app').innerHTML = `
 <aside class="board"><div class="board-title"><span>Phoenix markets</span><small id="feed">Connecting</small></div><div id="quotes"></div></aside></section>
 <section id="vaults">
 <div class="directory"><div><h2>Pools</h2><p>Browse public pools, see what they’re trading, and join while deposits are open.</p></div><button id="open-create" type="button">Create pool</button></div>
-<div id="featured-pool"></div><div class="pool-filters"><label>Search pools<input id="pool-search" type="search" placeholder="Name or market"></label><label>Status<select id="pool-filter"><option value="all">All statuses</option><option value="funding">Accepting deposits</option><option value="trading">Trading</option><option value="settled">Settled</option></select></label><button id="reload-directory" type="button">Refresh</button></div>
+<div id="featured-pool"></div><div class="pool-filters"><label>Search pools<input id="pool-search" type="search" placeholder="e.g. Weekend Trades or SOL"></label><label>Status<select id="pool-filter"><option value="all">All statuses</option><option value="funding">Accepting deposits</option><option value="trading">Trading</option><option value="settled">Settled</option></select></label><button id="reload-directory" type="button">Refresh</button></div>
 <div id="directory" aria-live="polite"></div><p id="pool-filter-empty" hidden>No pools match these filters.</p>
 <p id="status" role="status"></p><div id="receipt"></div></section></main>
-<dialog id="create-dialog" class="pool-dialog" aria-labelledby="create-title"><header><h2 id="create-title">Create a pool</h2><form method="dialog"><button aria-label="Close create pool">×</button></form></header><form id="create"><label>Pool name<input name="name" maxlength="32" required></label><label>Visibility<select name="visibility"><option value="0">Public</option><option value="1">Private · invited wallets only</option></select></label><div class="vault-settings"><label>Withdrawal fee (%)<input name="fee" type="number" min="0" max="10" step="0.01" value="0" required></label></div><fieldset><legend>Basket</legend><p>Add a perp, then choose its side and leverage. Larger positions may have lower limits.</p><label>Search Phoenix markets<input id="market-search" placeholder="Symbol, name, or asset class" autocomplete="off"></label><div id="market-results"></div><div id="allocation-editor"></div><ul id="basket-list"></ul></fieldset><button type="submit">Create pool</button></form><p id="create-status" role="status"></p><div class="dialog-receipt" id="create-receipt"></div></dialog>
+<dialog id="create-dialog" class="pool-dialog" aria-labelledby="create-title">
+<header><h2 id="create-title">Create a pool</h2><form method="dialog"><button aria-label="Close create pool">×</button></form></header>
+<form id="create" novalidate>
+<ol class="create-progress" aria-label="Form progress"><li>Details</li><li>Markets</li><li>Allocation</li></ol>
+<div id="create-body">
+<section data-create-step>
+<label>Pool name<input name="name" maxlength="32" placeholder="e.g. Weekend Trades" required></label>
+<div class="create-settings"><label>Visibility<select name="visibility"><option value="0">Public</option><option value="1">Private · invited wallets only</option></select></label>
+<label>Withdrawal fee (%)<input name="fee" type="number" min="0" max="10" step="0.01" value="0" placeholder="0.00" required></label></div>
+</section>
+<section data-create-step hidden>
+<label>Search Phoenix markets<input id="market-search" type="search" placeholder="e.g. SOL, Bitcoin, or equities" autocomplete="off"></label>
+<div id="market-results"></div><ul id="picked-markets" aria-label="Selected markets"></ul>
+</section>
+<section data-create-step hidden aria-label="Basket allocation" tabindex="-1">
+<div id="allocation-editor"></div><ul id="basket-list"></ul><p id="rebalance-note" hidden>Saving locks new entry prices. Gains and losses carry forward.</p>
+</section>
+</div>
+<p id="create-status" role="status"></p><div class="dialog-receipt" id="create-receipt"></div>
+<div class="create-actions"><button id="create-back" class="secondary-button" type="button" hidden>Back</button><button id="create-next" type="submit">Continue</button></div>
+</form>
+</dialog>
 <dialog id="details-dialog" class="pool-dialog" aria-labelledby="vault-name"><header><div class="pool-header-title"><strong>Pool details</strong><button id="share" type="button" class="pool-icon-button" aria-label="Copy invite link" title="Copy invite link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1.5l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1-.5l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7"/></svg></button><button id="refresh" type="button" class="pool-icon-button" aria-label="Refresh pool" title="Refresh pool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2.3L20 12M4 12l2.8 5.3A7 7 0 0 0 18.4 15"/></svg></button></div><div class="pool-header-actions"><a id="address" target="_blank" rel="noopener noreferrer" aria-label="View pool account on Solana Explorer (opens in a new tab)">View transaction ↗</a><form method="dialog"><button aria-label="Close pool details">×</button></form></div></header><div id="vault"></div><p id="details-status" role="status"></p><div class="dialog-receipt" id="details-receipt"></div></dialog>
 <dialog id="guide-dialog" class="pool-dialog" aria-labelledby="guide-title"><header><h2 id="guide-title">How Poolside works</h2><form method="dialog"><button aria-label="Close guide">×</button></form></header><div class="pool-guide">
 <p>Poolside uses test SOL on Solana devnet and simulates trades with live Phoenix prices. On Solana mainnet, pools will use USDC, and creators will manage them the same way.</p>
@@ -443,8 +465,8 @@ function renderVault() {
   <section class="pool-overview" aria-label="Pool allocation and deposits"><div id="vault-legs"></div><div class="pool-balances"><div><small>Pooled · test SOL</small><strong id="vault-total"></strong></div><div><small>Your deposit · test SOL</small><strong id="vault-share"></strong></div></div></section>
   ${depositStatus ? `<p class="pool-notice">${depositStatus}</p>` : ''}<p id="terms"></p>
   ${vault.entry ? '<div class="pool-positions"><h3>Paper positions</h3><p id="initial-balance"></p><ul id="entry-log"></ul></div>' : ''}
-  ${canDeposit || canWithdraw || canFundReserve ? `<form id="fund"><label>Amount in devnet SOL<input name="amount" type="number" min="0.000000001" step="0.000000001" required></label><div class="actions">${canDeposit ? '<button value="1">Deposit</button>' : ''}${canWithdraw ? '<button value="2">Withdraw</button>' : ''}${canFundReserve ? '<button value="7">Fund payouts</button>' : ''}</div></form>` : ''}
-  ${vault.private && user?.equals(vault.manager) ? '<form id="invite-wallet"><label>Invite a wallet<input name="wallet" required></label><button>Allow wallet</button></form>' : ''}
+  ${canDeposit || canWithdraw || canFundReserve ? `<form id="fund"><label>Amount in devnet SOL<input name="amount" type="number" placeholder="e.g. 0.5" min="0.000000001" step="0.000000001" required></label><div class="actions">${canDeposit ? '<button value="1">Deposit</button>' : ''}${canWithdraw ? '<button value="2">Withdraw</button>' : ''}${canFundReserve ? '<button value="7">Fund payouts</button>' : ''}</div></form>` : ''}
+  ${vault.private && user?.equals(vault.manager) ? '<form id="invite-wallet"><label>Invite a wallet<input name="wallet" placeholder="Solana wallet address" required></label><button>Allow wallet</button></form>' : ''}
   <section id="pool-chart" class="pool-chart"></section>
   ${owner && !vault.settled ? `<section class="manager-panel"><h3>Manage pool</h3><p>${vault.open ? 'Edit the basket to rebalance, or settle to let depositors withdraw.' : 'Keep accepting deposits or start paper trading. Starting closes deposits.'}</p><div class="actions"><button id="edit-basket" class="secondary-button">Edit basket</button><button id="position" ${funding && vault.total === 0n ? 'disabled' : ''}>${vault.open ? 'Settle pool' : 'Start paper trading'}</button></div></section>` : ''}
   ${redeemable ? '<button id="redeem">Withdraw settlement</button><p id="payout"></p>' : ''}
@@ -479,14 +501,7 @@ function renderVault() {
     if (vault.details.w) vault.details.legs.forEach(([symbol], index) => weights.set(symbol, vault.details.w[index]));
     const form = $('create');
     form.elements.name.value = vault.details.name;
-    form.elements.name.readOnly = true;
-    form.elements.visibility.disabled = true;
-    form.elements.fee.disabled = true;
-    $('create-title').textContent = 'Edit basket';
-    form.querySelector('button[type="submit"]').textContent = 'Save basket';
-    $('create-status').textContent = vault.open ? 'Saving closes the existing paper positions and locks new entries. Gains and losses carry forward.' : '';
-    renderBasket();
-    $('create-dialog').showModal();
+    openCreateForm();
   };
   if (vault.entry) {
     $('initial-balance').textContent = 'Opened with ' + format(Number(vault.initialTotal) / 1e9) + ' test SOL on ' + new Date(vault.openedAt).toLocaleString();
@@ -556,13 +571,58 @@ function renderVault() {
   updatePnl();
 }
 
+function showCreateStep(step) {
+  createStep = step;
+  const panels = $('create').querySelectorAll('[data-create-step]');
+  panels.forEach((panel, index) => {
+    panel.hidden = index !== step;
+  });
+  $('create').querySelectorAll('.create-progress li').forEach((item, index) => {
+    item.hidden = index === 0 && Boolean(editingPool);
+    if (index === step) item.setAttribute('aria-current', 'step');
+    else item.removeAttribute('aria-current');
+  });
+  $('create-back').hidden = step <= (editingPool ? 1 : 0);
+  $('create-next').textContent = step === 2 ? editingPool ? 'Save basket' : 'Create pool' : 'Continue';
+  $('create-status').textContent = '';
+  $('create-body').scrollTop = 0;
+  const panel = panels[step];
+  (panel.querySelector('input') ?? panel).focus({preventScroll:true});
+}
+
+function openCreateForm() {
+  $('create-title').textContent = editingPool ? 'Edit basket' : 'Create a pool';
+  $('rebalance-note').hidden = !(editingPool && vault.open);
+  $('market-search').value = '';
+  $('create-receipt').replaceChildren();
+  renderBasket();
+  $('create-dialog').showModal();
+  showCreateStep(editingPool ? 1 : 0);
+}
+
+$('create-back').onclick = () => showCreateStep(createStep - 1);
 $('create').onsubmit = event => {
   event.preventDefault();
+  const {name, fee} = event.currentTarget.elements;
+  if (busy) return;
+  if (createStep === 0) {
+    name.value = name.value.trim();
+    if (name.reportValidity() && fee.reportValidity()) showCreateStep(1);
+    return;
+  }
+  if (!basket.size) {
+    if (createStep !== 1) showCreateStep(1);
+    $('create-status').textContent = 'Add at least one market.';
+    return;
+  }
+  if (createStep === 1) {
+    showCreateStep(2);
+    return;
+  }
   const form = new FormData(event.currentTarget);
   run(async () => {
     requireProgram();
     const legs = [...basket];
-    if (!legs.length) throw new Error('Add at least one market.');
     const w = legs.map(([symbol]) => weights.get(symbol));
     if (!w.every(value => Number.isInteger(value) && value >= 1 && value <= 100)
         || w.reduce((sum, value) => sum + value, 0) !== 100) throw new Error('Allocations must add up to 100%.');
@@ -625,17 +685,10 @@ $('open-create').onclick = () => {
   editingPool = null;
   const form = $('create');
   form.reset();
-  form.elements.name.readOnly = false;
-  form.elements.visibility.disabled = false;
-  form.elements.fee.disabled = false;
   basket.clear();
   leverageByMarket.clear();
   equalWeights();
-  renderBasket();
-  $('create-title').textContent = 'Create a pool';
-  form.querySelector('button[type="submit"]').textContent = 'Create pool';
-  $('create-status').textContent = '';
-  $('create-dialog').showModal();
+  openCreateForm();
 };
 function renderPicker() {
   const query = $('market-search').value.trim().toLowerCase();
@@ -666,14 +719,32 @@ function renderPicker() {
     item.append(identity, add);
     item.onclick = () => {
       basket.set(market.symbol, 1);
+      $('create-status').textContent = '';
       equalWeights();
       renderBasket();
-      $('basket-list').lastElementChild.querySelector('select').focus();
+      $('market-search').focus();
+      $('market-search').select();
     };
     results.append(item);
   }
 }
 function renderBasket() {
+  $('picked-markets').replaceChildren(...[...basket.keys()].map(symbol => {
+    const item = document.createElement('li');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = symbol + ' ×';
+    remove.setAttribute('aria-label', 'Remove ' + symbol);
+    remove.onclick = () => {
+      basket.delete(symbol);
+      leverageByMarket.delete(symbol);
+      equalWeights();
+      renderBasket();
+      $('market-search').focus();
+    };
+    item.append(remove);
+    return item;
+  }));
   renderAllocationEditor();
   $('basket-list').replaceChildren(...[...basket].map(([symbol, side], index) => {
     const row = document.createElement('li');
@@ -700,12 +771,6 @@ function renderBasket() {
       };
       direction.append(option);
     }
-    const remove = document.createElement('button');
-    remove.type = 'button';
-    remove.className = 'remove-leg';
-    remove.textContent = '×';
-    remove.setAttribute('aria-label', 'Remove ' + symbol);
-    remove.onclick = () => { basket.delete(symbol); leverageByMarket.delete(symbol); equalWeights(); renderBasket(); };
     const quote = document.createElement('small');
     quote.dataset.quote = symbol;
     const weight = document.createElement('span');
@@ -737,7 +802,7 @@ function renderBasket() {
     if (market?.isolatedOnly) limits.textContent += ' · Isolated only on Phoenix';
     leverage.setAttribute('aria-describedby', limits.id);
     estimate.append(leverageLabel, limits, quote);
-    row.append(name, direction, weight, remove, estimate);
+    row.append(name, direction, weight, estimate);
     return row;
   }));
   renderPicker();
@@ -752,7 +817,7 @@ function renderAllocationEditor() {
   if (!symbols.length) return;
   const title = document.createElement('div');
   title.className = 'allocation-editor-title';
-  title.innerHTML = '<strong>Allocation</strong><span>100% total</span>';
+  title.textContent = 'Split your pool';
   const bar = document.createElement('div');
   bar.className = 'allocation-bar';
   const segments = symbols.map((symbol, index) => {
@@ -812,8 +877,8 @@ function renderAllocationEditor() {
   });
   const hint = document.createElement('p');
   hint.className = 'allocation-hint';
-  hint.textContent = symbols.length > 1 ? 'Drag the dividers to adjust the split. Use arrow keys for 1% changes.' : 'Add another market to adjust the split.';
-  root.append(title, bar, hint);
+  hint.textContent = 'Drag the dividers or use the arrow keys to adjust the split.';
+  if (symbols.length > 1) root.append(title, bar, hint);
   function paint() {
     let cumulative = 0;
     symbols.forEach((symbol, index) => {
@@ -989,7 +1054,7 @@ $('market-search').oninput = renderPicker;
 $('market-search').onkeydown = event => {
   if (event.key !== 'Enter' || event.isComposing) return;
   event.preventDefault();
-  $('market-results').querySelector('button')?.click();
+  if (event.currentTarget.value.trim()) $('market-results').querySelector('button')?.click();
 };
 $('market-results').textContent = 'Loading markets…';
 fetch(api + '/v1/view/exchange/markets', {signal: AbortSignal.timeout(10000)})

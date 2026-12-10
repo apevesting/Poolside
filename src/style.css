@@ -3,7 +3,7 @@
 .hero h1{line-height:1.03;letter-spacing:-.07em;margin:0 0 1.55rem;font-size:clamp(3rem,7.8vw,8.2rem)}.directory{display:flex;justify-content:space-between;align-items:center;gap:1rem}#directory{margin:.5rem 0 2rem;display:flex;gap:.65rem;flex-wrap:wrap}#directory button,#market-results button{color:var(--ink);background:var(--blue);text-align:left}#market-results{display:grid;gap:6px;max-height:188px;overflow:auto}#basket-list{list-style:none;margin:.6rem 0 0;padding:0}#basket-list li{display:grid;grid-template-columns:1fr 1fr auto;align-items:center;gap:.5rem;padding:.35rem 0}#basket-list select{margin:0}#invite-wallet{margin-top:1rem}@media(max-width:390px){header .brand{font-size:1rem}}
 .hero h1{font-size:clamp(2.65rem,6.25vw,6.3rem);letter-spacing:-.04em;line-height:1.08}#wallet-dialog{width:min(430px,calc(100vw - 32px));border:1px solid var(--ink);background:#fffdf7;color:var(--ink);padding:24px}#wallet-dialog h2{font-size:1.55rem;letter-spacing:-.025em}#wallet-dialog::backdrop{background:#17243b9c}#wallet-options{display:grid;gap:8px;margin:15px 0}#wallet-options button{text-align:left}
 #market-results,#basket-list{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;gap:.5rem}#market-results button,#basket-list button{padding:.4rem .65rem}#basket-list li{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;border:1px solid var(--line);padding:.45rem}#basket-list select{width:auto}#basket-list small{flex-basis:100%}.vault-settings{display:grid;grid-template-columns:1fr 1fr;gap:.6rem}
-.faucet{font-weight:700;font-size:.84rem;text-underline-offset:3px}#basket-list .side-switch{display:inline-flex;border-radius:99px;background:#e8eaf0;padding:2px;gap:2px}#basket-list .side-switch button{border:0;border-radius:99px;background:transparent;color:var(--ink);padding:.35rem .55rem}#basket-list .side-switch button[aria-pressed="true"]{background:#cdebd9;color:#163925}#basket-list .side-switch button[data-side="-1"][aria-pressed="true"]{background:#f6d9d5;color:#712b25}#basket-list .remove-leg{border:0;background:transparent;color:var(--ink);font-size:1.25rem;line-height:1;padding:.27rem .4rem}#basket-list .remove-leg:hover{background:#ece4db}#entry-log{padding-left:1.15rem;font-size:.9rem}#entry-log li{margin:.35rem 0}@media(max-width:540px){header nav{justify-content:flex-end}}
+.faucet{font-weight:700;font-size:.84rem;text-underline-offset:3px}#basket-list .side-switch{display:inline-flex;border-radius:99px;background:#e8eaf0;padding:2px;gap:2px}#basket-list .side-switch button{border:0;border-radius:99px;background:transparent;color:var(--ink);padding:.35rem .55rem}#basket-list .side-switch button[aria-pressed="true"]{background:#cdebd9;color:#163925}#basket-list .side-switch button[data-side="-1"][aria-pressed="true"]{background:#f6d9d5;color:#712b25}#entry-log{padding-left:1.15rem;font-size:.9rem}#entry-log li{margin:.35rem 0}@media(max-width:540px){header nav{justify-content:flex-end}}
 .brand{display:inline-flex;align-items:center;gap:.5rem}.brand img{display:block;flex:none}
 .directory label{display:inline-flex;align-items:center;gap:.4rem;font-size:.85rem}.directory input{width:auto;margin:0}
 
@@ -62,7 +62,6 @@
 .pool-dialog p[role="status"]:empty{display:none}
 .dialog-receipt:not(:empty){padding:0 1.25rem 1rem}
 .allocation-editor-title{display:flex;justify-content:space-between;gap:1rem;margin:1rem 0 .55rem;font-size:.85rem}
-.allocation-editor-title span{color:#36534e;font-weight:700}
 .allocation-bar{position:relative;display:flex;height:3rem;border:1px solid var(--ink);border-radius:5px;margin:0 .5rem;touch-action:none}
 .allocation-segment{height:100%;background:#439276;container-type:inline-size;min-width:0;overflow:hidden}
 .allocation-segment-label{height:100%;display:flex;align-items:center;justify-content:center;gap:.35rem;padding:0 .8rem;color:#102f36;font-size:.75rem;white-space:nowrap}
@@ -168,3 +167,30 @@ footer .social-link{color:#fff;font-weight:700;text-underline-offset:3px}
 #basket-list .basket-estimate label{display:flex;align-items:center;gap:.4rem;margin:0;font-size:.8rem}
 #basket-list .basket-estimate select{margin:0}
 #basket-list .basket-estimate [data-quote]{flex-basis:100%}
+
+#create-dialog[open]{display:flex;flex-direction:column}
+#create-dialog>header{flex:none;padding:.75rem 1rem}
+#create{display:flex;flex-direction:column;min-height:0;padding:0}
+#create [hidden]{display:none}
+.create-progress{display:flex;gap:.45rem;list-style:none;padding:.6rem 1rem;margin:0;border-bottom:1px solid var(--line);font-size:.8rem}
+.create-progress li{flex:1;padding:.35rem .5rem;border-radius:4px;text-align:center;color:#4b5a72}
+.create-progress [aria-current="step"]{background:var(--blue);font-weight:700;color:var(--ink)}
+#create-body{min-height:0;overflow:auto;padding:.85rem 1rem;scrollbar-gutter:stable}
+#create-body input::placeholder,#fund input::placeholder,#invite-wallet input::placeholder,#pool-search::placeholder{color:#53657d;opacity:1}
+.create-settings{display:grid;grid-template-columns:1.55fr 1fr;gap:.65rem}
+#create-body label:last-child,.create-settings label{margin-bottom:0}
+.create-actions{flex:none;display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.65rem 1rem;border-top:1px solid var(--line)}
+#create-next{margin-left:auto}
+#create-status:not(:empty){margin:.15rem 1rem .5rem;font-size:.85rem}
+#picked-markets{display:flex;flex-wrap:wrap;gap:.35rem;list-style:none;margin:.65rem 0 0;padding:0}
+#picked-markets:empty{display:none}
+#picked-markets button{background:#eaf4ef;color:var(--ink);border-color:#bfd2cd;padding:.3rem .5rem;font-size:.78rem}
+#picked-markets button:hover{background:#dceee9}
+#create-body .allocation-editor-title{margin:0 0 .45rem}
+#create-body .allocation-bar{height:2.35rem}
+#create-body .allocation-handle{height:1.8rem}
+#create-body .allocation-hint{margin:.45rem 0}
+#create-body #allocation-editor:empty + #basket-list{margin-top:0;border-top:0}
+#create-body .basket-item{grid-template-columns:.65rem minmax(0,1fr) auto auto}
+#rebalance-note{font-size:.8rem;margin:.5rem 0 0}
+@media(max-width:440px){.create-settings{grid-template-columns:1fr}}
