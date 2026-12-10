@@ -2689,6 +2689,7 @@ dependencies = [
  "phoenix-rise-accounts",
  "phoenix-rise-ix",
  "phoenix-rise-litesvm-test",
+ "phoenix-rise-math",
  "pinocchio",
  "pinocchio-system",
  "pinocchio-token",

@@ -14,6 +14,10 @@ use phoenix_rise_ix::{
     },
     types::{OrderFlags, SelfTradeBehavior, Side},
 };
+use phoenix_rise_math::{
+    leverage_tiers::{LeverageTier, LeverageTiers},
+    quantities::BaseLots,
+};
 use pinocchio::{
     account_info::AccountInfo,
     instruction::{Seed, Signer},
@@ -62,8 +66,9 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
         if !state.is_signer() || !rest.is_empty() || payload.len() > 600 {
             return Err(ProgramError::InvalidArgument);
         }
+        let mut leverage = payload;
         let config =
-            Config::try_from_slice(payload).map_err(|_| ProgramError::InvalidInstructionData)?;
+            Config::deserialize(&mut leverage).map_err(|_| ProgramError::InvalidInstructionData)?;
         if !lifecycle::valid_allocations(&config.markets) {
             return Err(ProgramError::InvalidArgument);
         }
@@ -83,6 +88,12 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
             config.cooldown,
             config.fee,
         )?;
+        if !leverage.is_empty() {
+            if leverage.len() != config.markets.len() || leverage.contains(&0) {
+                return Err(ProgramError::InvalidInstructionData);
+            }
+            round.leverage[..leverage.len()].copy_from_slice(leverage);
+        }
         round.markets = config.markets;
         round.private = config.private;
         return initialize_state(state, &round);
@@ -209,8 +220,15 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
             };
             let (gti, atb) = split_arenas(arenas, &ticks_a[16..])?;
             if !closing {
-                let expected =
-                    allocated_lots(exchange, asset_map, book, market, round.shares, ticks)?;
+                let expected = allocated_lots(
+                    exchange,
+                    asset_map,
+                    book,
+                    market,
+                    round.shares,
+                    ticks,
+                    round.leverage[position].max(1),
+                )?;
                 if lots != expected {
                     return Err(ProgramError::InvalidArgument);
                 }
@@ -369,6 +387,7 @@ fn allocated_lots(
     market: &Market,
     shares: u64,
     limit_ticks: u64,
+    leverage: u8,
 ) -> Result<u64, ProgramError> {
     if !asset_map.is_owned_by(PROD_PHOENIX_PROGRAM_ID.as_array())
         || !book.is_owned_by(PROD_PHOENIX_PROGRAM_ID.as_array())
@@ -412,13 +431,26 @@ fn allocated_lots(
     if limit * 100 < mark * 95 || limit * 100 > mark * 105 {
         return Err(ProgramError::InvalidArgument);
     }
-    calculate_allocated_lots(
+    let lots = calculate_allocated_lots(
         shares,
         market.allocation_bps,
         price.ticks.as_inner(),
         params.tick_size.as_inner(),
         market.lots,
-    )
+        leverage,
+    )?;
+    let tiers =
+        LeverageTiers::new_unchecked(entry.metadata.risk_params().leverage_tiers.map(|tier| {
+            LeverageTier {
+                upper_bound_size: tier.upper_bound_size,
+                max_leverage: tier.max_leverage,
+                limit_order_risk_factor: tier.limit_order_risk_factor,
+            }
+        }));
+    if u64::from(leverage) > tiers.get_leverage_constant(BaseLots::new(lots)).as_inner() {
+        return Err(ProgramError::InvalidArgument);
+    }
+    Ok(lots)
 }
 
 fn calculate_allocated_lots(
@@ -427,14 +459,15 @@ fn calculate_allocated_lots(
     mark_ticks: u64,
     tick_size: u64,
     max_lots: u64,
+    leverage: u8,
 ) -> Result<u64, ProgramError> {
     let price = u128::from(mark_ticks)
         .checked_mul(u128::from(tick_size))
         .ok_or(ProgramError::ArithmeticOverflow)?;
-    if price == 0 || allocation_bps == 0 || allocation_bps > 10_000 {
+    if price == 0 || allocation_bps == 0 || allocation_bps > 10_000 || leverage == 0 {
         return Err(ProgramError::InvalidArgument);
     }
-    let budget = u128::from(shares) * u128::from(allocation_bps) / 10_000;
+    let budget = u128::from(shares) * u128::from(allocation_bps) * u128::from(leverage) / 10_000;
     let lots = u64::try_from(budget / price).map_err(|_| ProgramError::ArithmeticOverflow)?;
     if lots == 0 || lots > max_lots {
         return Err(ProgramError::InvalidArgument);
@@ -449,29 +482,38 @@ mod allocation_tests {
     #[test]
     fn opening_size_tracks_pool_and_target() {
         assert_eq!(
-            calculate_allocated_lots(1_000_000, 2500, 10, 1000, 100),
+            calculate_allocated_lots(1_000_000, 2500, 10, 1000, 100, 1),
             Ok(25)
         );
         assert_eq!(
-            calculate_allocated_lots(2_000_000, 2500, 10, 1000, 100),
+            calculate_allocated_lots(2_000_000, 2500, 10, 1000, 100, 1),
             Ok(50)
         );
         assert_eq!(
-            calculate_allocated_lots(1_000_000, 7500, 10, 1000, 100),
+            calculate_allocated_lots(1_000_000, 7500, 10, 1000, 100, 1),
             Ok(75)
         );
         assert_eq!(
-            calculate_allocated_lots(1_000_001, 2500, 10, 1000, 100),
+            calculate_allocated_lots(1_000_001, 2500, 10, 1000, 100, 1),
             Ok(25)
         );
     }
 
     #[test]
+    fn opening_size_multiplies_by_leverage_before_rounding() {
+        assert_eq!(
+            calculate_allocated_lots(1_025_000, 2500, 10, 1000, 100, 2),
+            Ok(51)
+        );
+        assert!(calculate_allocated_lots(1_025_000, 2500, 10, 1000, 50, 2).is_err());
+    }
+
+    #[test]
     fn rejects_invalid_prices_sizes_and_caps() {
-        assert!(calculate_allocated_lots(1_000_000, 2500, 0, 1000, 100).is_err());
-        assert!(calculate_allocated_lots(1_000_000, 0, 10, 1000, 100).is_err());
-        assert!(calculate_allocated_lots(1, 2500, 10, 1000, 100).is_err());
-        assert!(calculate_allocated_lots(1_000_000, 2500, 10, 1000, 24).is_err());
+        assert!(calculate_allocated_lots(1_000_000, 2500, 0, 1000, 100, 1).is_err());
+        assert!(calculate_allocated_lots(1_000_000, 0, 10, 1000, 100, 1).is_err());
+        assert!(calculate_allocated_lots(1, 2500, 10, 1000, 100, 1).is_err());
+        assert!(calculate_allocated_lots(1_000_000, 2500, 10, 1000, 24, 1).is_err());
     }
 }
 

@@ -82,7 +82,9 @@
 #basket-list .basket-item{display:grid;grid-template-columns:.65rem minmax(0,1fr) auto auto auto;gap:.5rem;border:0;border-bottom:1px solid var(--line);padding:.45rem .1rem;align-items:center}
 #basket-list .basket-item:last-child{border-bottom:0}
 #basket-list .basket-item strong{font-size:.9rem;overflow-wrap:anywhere}
-#basket-list .basket-item small{grid-column:2 / -1;font-size:.75rem;color:#36534e}
+#basket-list .basket-estimate{grid-column:2 / -1;display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+#basket-list .basket-estimate select{width:auto;padding:.22rem .4rem;font-size:.8rem}
+#basket-list .basket-item small{font-size:.75rem;color:#36534e}
 #basket-list .side-switch button{font-size:.75rem;padding:.3rem .45rem}
 #basket-list .allocation-value{min-width:2.75rem;text-align:right}
 .pool-overview{display:grid;grid-template-columns:minmax(0,1fr) minmax(9rem,.65fr);gap:1.25rem;align-items:center;margin:1.25rem 0}
@@ -155,3 +157,14 @@ footer .social-link{color:#fff;font-weight:700;text-underline-offset:3px}
 .pool-guide{padding:0 1.25rem 1.25rem}
 .pool-guide ol{padding-left:1.2rem}
 .pool-guide li{margin:.65rem 0;line-height:1.45}
+
+
+#market-results{display:grid;align-content:start;gap:.3rem}
+#market-results button{display:flex;justify-content:space-between;align-items:center;gap:.65rem;width:100%;padding:.45rem .65rem}
+#market-results button:hover{background:#d1e1f4}
+#market-results button small{display:block;color:#36534e;font-size:.75rem;margin-top:.18rem}
+#market-results .market-add{white-space:nowrap;font-size:.8rem}
+#basket-list .basket-estimate{gap:.35rem .65rem}
+#basket-list .basket-estimate label{display:flex;align-items:center;gap:.4rem;margin:0;font-size:.8rem}
+#basket-list .basket-estimate select{margin:0}
+#basket-list .basket-estimate [data-quote]{flex-basis:100%}

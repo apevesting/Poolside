@@ -66,6 +66,8 @@ pub struct Round {
     pub(crate) fee_bps: u16,
     pub(crate) settled_collateral: u64,
     pub(crate) unlock_at: i64,
+    // Existing 1024-byte accounts have zero-filled bytes here, meaning 1x.
+    pub(crate) leverage: [u8; 8],
 }
 
 #[derive(BorshDeserialize, BorshSerialize)]
@@ -112,6 +114,7 @@ impl Round {
             fee_bps,
             settled_collateral: 0,
             unlock_at: 0,
+            leverage: [0; 8],
         })
     }
 

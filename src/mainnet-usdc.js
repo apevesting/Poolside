@@ -47,6 +47,34 @@ function pool(a, tag, amount) {
 
 // Send each returned array as ONE atomic transaction, signed and paid for by owner.
 // canonicalMint must be obtained from the verified production Phoenix config.
+export function buildMainnetPoolInit({programId, vault, owner, markets, isPrivate = false, cooldown = 0, feeBps = 0}) {
+  if (!Number.isInteger(cooldown) || cooldown < 0 || cooldown > 30 * 86400
+      || !Number.isInteger(feeBps) || feeBps < 0 || feeBps > 1000) {
+    throw new Error('Invalid cooldown or withdrawal fee.');
+  }
+  if (!markets.length || markets.length > 8
+      || !markets.every(({allocationBps}) => Number.isInteger(allocationBps) && allocationBps > 0)
+      || markets.reduce((total, {allocationBps}) => total + allocationBps, 0) !== 10000) {
+    throw new Error('Choose up to eight markets with allocations totaling 100%.');
+  }
+  const header = Buffer.alloc(11);
+  header.writeUInt32LE(cooldown, 1);
+  header.writeUInt16LE(feeBps, 5);
+  header.writeUInt32LE(markets.length, 7);
+  const legs = markets.map(({orderbook, spline, short, maxLots, allocationBps}) => {
+    const allocation = Buffer.alloc(2);
+    allocation.writeUInt16LE(allocationBps);
+    return Buffer.concat([orderbook.toBuffer(), spline.toBuffer(), Buffer.from([short ? 1 : 0]), amountBytes(maxLots), allocation]);
+  });
+  const multipliers = markets.map(({leverage = 1}) => leverage);
+  if (!multipliers.every(value => Number.isInteger(value) && value >= 1 && value <= 255)) {
+    throw new Error('Leverage must be a positive whole number up to 255.');
+  }
+  const data = Buffer.concat([header, ...legs, Buffer.from([isPrivate ? 1 : 0]),
+    Buffer.from(multipliers.some(value => value > 1) ? multipliers : [])]);
+  return new TransactionInstruction({programId, keys:[meta(owner, false, true), meta(vault, true, true), meta(CONFIG)], data});
+}
+
 export function buildUsdcDeposit(params, amount) {
   const a = accounts(params);
   return [createAta(a, a.canonicalMint, a.owner), createAta(a, a.canonicalMint, a.authority), ember(a, 'deposit', amount), pool(a, 1, amount)];

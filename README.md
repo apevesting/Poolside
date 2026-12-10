@@ -70,7 +70,7 @@ Each pool has one Poolside vault and one Phoenix trader account controlled by th
 
 Each participant uses their own wallet and has a separate Poolside receipt recording their shares. Deposits go into the pool's shared collateral account, not into a separate trading account for each participant. After the positions are closed and the pool settles, each participant claims their share with their own wallet.
 
-The mainnet contract calculates each opening size from the allocation target and pool balance at 1x exposure, using Phoenix's mark price and rounding down to whole lots. Actual fills and later price moves can change the split. This sizing has not yet been tested against live Phoenix orders. Live rebalancing is not implemented in the mainnet contract.
+Each devnet basket entry has a leverage picker based on Phoenix market limits. The paper return uses the chosen leverage, with the demo settlement still capped at a 100% gain or loss. The mainnet contract multiplies each allocation by its chosen leverage, uses Phoenix’s mark price to round down to whole lots, and checks Phoenix’s leverage limit for that order size. Actual fills and later price moves can change the split. This sizing has not yet been tested against live Phoenix orders. Live rebalancing is not implemented in the mainnet contract.
 
 ### USDC integration still needed
 

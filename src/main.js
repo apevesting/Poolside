@@ -5,6 +5,7 @@ import bs58 from 'bs58';
 import { Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { Buffer } from 'buffer';
 import { createPoolChart } from './pool-chart.js';
+import {legLeverage, marketMaxLeverage, paperReturn} from './leverage.js';
 import './style.css';
 globalThis.Buffer ??= Buffer;
 
@@ -27,6 +28,7 @@ const archivedDemoPools = new Set([
 ]);
 const basket = new Map();
 const weights = new Map();
+const leverageByMarket = new Map();
 let editingPool = null;
 const markets = new Map();
 const prices = new Map();
@@ -55,7 +57,7 @@ $('app').innerHTML = `
 <div id="featured-pool"></div><div class="pool-filters"><label>Search pools<input id="pool-search" type="search" placeholder="Name or market"></label><label>Status<select id="pool-filter"><option value="all">All statuses</option><option value="funding">Accepting deposits</option><option value="trading">Trading</option><option value="settled">Settled</option></select></label><button id="reload-directory" type="button">Refresh</button></div>
 <div id="directory" aria-live="polite"></div><p id="pool-filter-empty" hidden>No pools match these filters.</p>
 <p id="status" role="status"></p><div id="receipt"></div></section></main>
-<dialog id="create-dialog" class="pool-dialog" aria-labelledby="create-title"><header><h2 id="create-title">Create a pool</h2><form method="dialog"><button aria-label="Close create pool">×</button></form></header><form id="create"><label>Pool name<input name="name" maxlength="32" required></label><label>Visibility<select name="visibility"><option value="0">Public</option><option value="1">Private · invited wallets only</option></select></label><div class="vault-settings"><label>Withdrawal fee (%)<input name="fee" type="number" min="0" max="10" step="0.01" value="0" required></label></div><fieldset><legend>Basket</legend><label>Search Phoenix markets<input id="market-search" placeholder="Symbol, name, or asset class" autocomplete="off"></label><div id="market-results"></div><div id="allocation-editor"></div><ul id="basket-list"></ul></fieldset><button type="submit">Create pool</button></form><p id="create-status" role="status"></p><div class="dialog-receipt" id="create-receipt"></div></dialog>
+<dialog id="create-dialog" class="pool-dialog" aria-labelledby="create-title"><header><h2 id="create-title">Create a pool</h2><form method="dialog"><button aria-label="Close create pool">×</button></form></header><form id="create"><label>Pool name<input name="name" maxlength="32" required></label><label>Visibility<select name="visibility"><option value="0">Public</option><option value="1">Private · invited wallets only</option></select></label><div class="vault-settings"><label>Withdrawal fee (%)<input name="fee" type="number" min="0" max="10" step="0.01" value="0" required></label></div><fieldset><legend>Basket</legend><p>Add a perp, then choose its side and leverage. Larger positions may have lower limits.</p><label>Search Phoenix markets<input id="market-search" placeholder="Symbol, name, or asset class" autocomplete="off"></label><div id="market-results"></div><div id="allocation-editor"></div><ul id="basket-list"></ul></fieldset><button type="submit">Create pool</button></form><p id="create-status" role="status"></p><div class="dialog-receipt" id="create-receipt"></div></dialog>
 <dialog id="details-dialog" class="pool-dialog" aria-labelledby="vault-name"><header><div class="pool-header-title"><strong>Pool details</strong><button id="share" type="button" class="pool-icon-button" aria-label="Copy invite link" title="Copy invite link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1.5l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1-.5l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7"/></svg></button><button id="refresh" type="button" class="pool-icon-button" aria-label="Refresh pool" title="Refresh pool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2.3L20 12M4 12l2.8 5.3A7 7 0 0 0 18.4 15"/></svg></button></div><div class="pool-header-actions"><a id="address" target="_blank" rel="noopener noreferrer" aria-label="View pool account on Solana Explorer (opens in a new tab)">View transaction ↗</a><form method="dialog"><button aria-label="Close pool details">×</button></form></div></header><div id="vault"></div><p id="details-status" role="status"></p><div class="dialog-receipt" id="details-receipt"></div></dialog>
 <dialog id="guide-dialog" class="pool-dialog" aria-labelledby="guide-title"><header><h2 id="guide-title">How Poolside works</h2><form method="dialog"><button aria-label="Close guide">×</button></form></header><div class="pool-guide">
 <p>Poolside uses test SOL on Solana devnet and simulates trades with live Phoenix prices. On Solana mainnet, pools will use USDC, and creators will manage them the same way.</p>
@@ -349,11 +351,23 @@ async function load(address) {
 function allocation(details, index) {
   return details.w ? details.w[index] / 100 : 1 / details.legs.length;
 }
-function paperReturn(pool, prices) {
-  const change = pool.details.legs.reduce((sum, [, side], index) =>
-    sum + allocation(pool.details, index) * side * (prices[index] / pool.entry.values[index] - 1), 0);
-  const equity = Math.max(0, 1 + (pool.entry.checkpoint ?? 0));
-  return Math.min(1, equity * Math.max(0, 1 + change) - 1);
+function validatePaperLeverage(details, total, checkpoint = 0) {
+  details.legs.forEach(([symbol], index) => {
+    const leverage = legLeverage(details, index);
+    if (leverage === 1) return;
+    const market = markets.get(symbol);
+    const solPrice = fresh('SOL')?.value;
+    const markPrice = fresh(symbol)?.value;
+    if (!market || !solPrice || !markPrice) {
+      throw new Error('Wait for Phoenix market limits and prices before opening leveraged positions.');
+    }
+    const equity = Number(total) / 1e9 * Math.max(0, 1 + checkpoint);
+    const exposure = equity * allocation(details, index) * leverage;
+    const lots = Math.floor(exposure * solPrice / markPrice * 10 ** market.baseLotsDecimals);
+    if (leverage > marketMaxLeverage(market, lots)) {
+      throw new Error(`${symbol} cannot open at ${leverage}x for this pool size. Lower its leverage or allocation.`);
+    }
+  });
 }
 function equalWeights() {
   weights.clear();
@@ -375,7 +389,7 @@ function renderPerformance(target, pool, address, contribution = 0n) {
       return;
     }
     if (preview) {
-      const fingerprint = JSON.stringify([address, pool.details.legs, pool.details.w]);
+      const fingerprint = JSON.stringify([address, pool.details.legs, pool.details.w, pool.details.l]);
       if (!previewEntries.has(fingerprint)) previewEntries.set(fingerprint, current);
       const hasCreationPrices = pool.details.preview?.length === current.length && pool.details.preview.every(value => Number.isFinite(value) && value > 0);
       const values = hasCreationPrices ? pool.details.preview : previewEntries.get(fingerprint);
@@ -456,7 +470,11 @@ function renderVault() {
   if ($('edit-basket')) $('edit-basket').onclick = () => {
     editingPool = selected.toBase58();
     basket.clear();
-    vault.details.legs.forEach(([symbol, side]) => basket.set(symbol, side));
+    leverageByMarket.clear();
+    vault.details.legs.forEach(([symbol, side], index) => {
+      basket.set(symbol, side);
+      leverageByMarket.set(symbol, legLeverage(vault.details, index));
+    });
     equalWeights();
     if (vault.details.w) vault.details.legs.forEach(([symbol], index) => weights.set(symbol, vault.details.w[index]));
     const form = $('create');
@@ -476,7 +494,7 @@ function renderVault() {
       const row = document.createElement('li');
       const allocated = Number(vault.initialTotal) / 1e9 * Math.max(0, 1 + (vault.entry.checkpoint ?? 0)) * allocation(vault.details, index);
       const exit = vault.exit ? ' → ' + usd(vault.exit.values[index]) : '';
-      row.textContent = (side === 1 ? 'Long ' : 'Short ') + symbol + ' · ' + usd(vault.entry.values[index]) + exit + ' · ' + format(allocated) + ' test SOL allocated';
+      row.textContent = (side === 1 ? 'Long ' : 'Short ') + symbol + ' · ' + usd(vault.entry.values[index]) + exit + ' · ' + format(allocated * legLeverage(vault.details, index)) + ' test SOL exposure';
       return row;
     }));
   }
@@ -516,7 +534,8 @@ function renderVault() {
     const values = vault.details.legs.map(([symbol, side]) => executionQuote(symbol, vault.open ? -side : side));
     if (!values.every(Number.isFinite)) throw new Error('A fresh Phoenix bid or ask is missing. Try again once every market has a quote.');
     if (!vault.open) {
-      const entries = vault.details.legs.map(([symbol, side], i) => `${side === 1 ? 'Long' : 'Short'} ${symbol}: ${usd(values[i])}`);
+      validatePaperLeverage(vault.details, vault.total);
+      const entries = vault.details.legs.map(([symbol, side], i) => `${side === 1 ? 'Long' : 'Short'} ${symbol} ${legLeverage(vault.details, i)}x · ${usd(values[i])}`);
       if (!window.confirm(['Lock these paper entry prices and close deposits?', ...entries].join('\n'))) return;
     }
     const payload = {values};
@@ -548,6 +567,11 @@ $('create').onsubmit = event => {
     if (!w.every(value => Number.isInteger(value) && value >= 1 && value <= 100)
         || w.reduce((sum, value) => sum + value, 0) !== 100) throw new Error('Allocations must add up to 100%.');
     const details = {name:form.get('name').trim(), legs, w};
+    const leverage = legs.map(([symbol]) => leverageByMarket.get(symbol) ?? 1);
+    if (leverage.some((value, index) => value > marketMaxLeverage(markets.get(legs[index][0])))) {
+      throw new Error('Choose leverage within the current Phoenix market limits.');
+    }
+    if (leverage.some(value => value > 1)) details.l = leverage;
     if (!editingPool || !vault.open) {
       const preview = legs.map(([symbol]) => fresh(symbol)?.value);
       if (preview.every(value => Number.isFinite(value) && value > 0)) details.preview = preview;
@@ -563,6 +587,7 @@ $('create').onsubmit = event => {
         const values = legs.map(([symbol, side]) => executionQuote(symbol, side));
         if (![...exits,...values].every(Number.isFinite)) throw new Error('Wait for fresh Phoenix quotes for every market.');
         const checkpoint = Number(paperReturn(vault, exits).toFixed(8));
+        validatePaperLeverage(details, vault.initialTotal, checkpoint);
         if (!window.confirm(`Rebalance at a ${(checkpoint * 100).toFixed(2)}% cumulative paper return? This locks new entry prices.`)) return;
         entry = Buffer.from(JSON.stringify({values, checkpoint, exits}));
         if (entry.length > (900 - 45 - encoded.length) / 2) throw new Error('This basket uses too much space. Use fewer markets.');
@@ -585,6 +610,7 @@ $('create').onsubmit = event => {
     await load(address);
     event.target.reset();
     basket.clear();
+    leverageByMarket.clear();
     renderBasket();
     void listVaults();
   });
@@ -603,6 +629,7 @@ $('open-create').onclick = () => {
   form.elements.visibility.disabled = false;
   form.elements.fee.disabled = false;
   basket.clear();
+  leverageByMarket.clear();
   equalWeights();
   renderBasket();
   $('create-title').textContent = 'Create a pool';
@@ -618,14 +645,31 @@ function renderPicker() {
   const results = $('market-results');
   results.replaceChildren();
   if (!markets.size) { results.textContent = 'Phoenix markets unavailable.'; return; }
+  if (basket.size >= 8) { results.textContent = 'Basket full. Remove a perp to add another.'; return; }
   if (!matching.length) { results.textContent = 'No matching markets.'; return; }
+  matching.sort((a, b) => Number(b.symbol.toLowerCase() === query) - Number(a.symbol.toLowerCase() === query));
   for (const market of matching) {
     const item = document.createElement('button');
     item.type = 'button';
+    const identity = document.createElement('span');
+    const symbol = document.createElement('strong');
+    symbol.textContent = market.symbol;
+    identity.append(symbol);
     const name = market.metadata?.name;
-    item.textContent = name && name !== market.symbol ? market.symbol + ' · ' + name : market.symbol;
-    item.disabled = basket.size >= 8;
-    item.onclick = () => { basket.set(market.symbol, 1); equalWeights(); renderBasket(); };
+    if (name && name !== market.symbol) identity.append(' · ' + name);
+    const limit = document.createElement('small');
+    limit.textContent = marketMaxLeverage(market) + 'x max' + (market.isolatedOnly ? ' · Isolated only' : '');
+    identity.append(limit);
+    const add = document.createElement('span');
+    add.className = 'market-add';
+    add.textContent = '+ Add';
+    item.append(identity, add);
+    item.onclick = () => {
+      basket.set(market.symbol, 1);
+      equalWeights();
+      renderBasket();
+      $('basket-list').lastElementChild.querySelector('select').focus();
+    };
     results.append(item);
   }
 }
@@ -661,14 +705,39 @@ function renderBasket() {
     remove.className = 'remove-leg';
     remove.textContent = '×';
     remove.setAttribute('aria-label', 'Remove ' + symbol);
-    remove.onclick = () => { basket.delete(symbol); equalWeights(); renderBasket(); };
+    remove.onclick = () => { basket.delete(symbol); leverageByMarket.delete(symbol); equalWeights(); renderBasket(); };
     const quote = document.createElement('small');
     quote.dataset.quote = symbol;
     const weight = document.createElement('span');
     weight.className = 'allocation-value';
     weight.dataset.allocation = symbol;
     weight.textContent = weights.get(symbol) + '%';
-    row.append(name, direction, weight, remove, quote);
+    const market = markets.get(symbol);
+    const leverage = document.createElement('select');
+    leverage.setAttribute('aria-label', symbol + ' leverage');
+    const currentLeverage = leverageByMarket.get(symbol) ?? 1;
+    const maxLeverage = Math.min(255, marketMaxLeverage(market));
+    for (let value = 1; value <= maxLeverage; value++) {
+      leverage.add(new Option(value + 'x', value));
+    }
+    if (currentLeverage > maxLeverage) {
+      const unavailable = new Option(currentLeverage + 'x (unavailable)', currentLeverage);
+      unavailable.disabled = true;
+      leverage.add(unavailable);
+    }
+    leverage.value = currentLeverage;
+    leverage.onchange = () => leverageByMarket.set(symbol, Number(leverage.value));
+    const estimate = document.createElement('div');
+    estimate.className = 'basket-estimate';
+    const leverageLabel = document.createElement('label');
+    leverageLabel.append('Leverage', leverage);
+    const limits = document.createElement('small');
+    limits.id = 'leverage-limit-' + index;
+    limits.textContent = market ? maxLeverage + 'x market max' : 'Market limits unavailable';
+    if (market?.isolatedOnly) limits.textContent += ' · Isolated only on Phoenix';
+    leverage.setAttribute('aria-describedby', limits.id);
+    estimate.append(leverageLabel, limits, quote);
+    row.append(name, direction, weight, remove, estimate);
     return row;
   }));
   renderPicker();
@@ -786,7 +855,7 @@ function allocationStrip(details) {
     const name = document.createElement('strong');
     name.textContent = symbol;
     const weight = document.createElement('small');
-    weight.textContent = (side === 1 ? 'Long' : 'Short') + ' · ' + format(allocation(details, index) * 100) + '%';
+    weight.textContent = (side === 1 ? 'Long' : 'Short') + ' · ' + legLeverage(details, index) + 'x · ' + format(allocation(details, index) * 100) + '%';
     leg.append(name, weight);
     list.append(leg);
   });
@@ -827,7 +896,7 @@ function allocationChart(details) {
     swatch.style.background = colors[index % colors.length];
     swatch.setAttribute('aria-hidden', 'true');
     const label = document.createElement('span');
-    label.textContent = `${symbol} · ${side === 1 ? 'Long' : 'Short'}`;
+    label.textContent = `${symbol} · ${side === 1 ? 'Long' : 'Short'} · ${legLeverage(details, index)}x`;
     const weight = document.createElement('strong');
     weight.textContent = `${format(allocation(details, index) * 100)}%`;
     item.append(swatch, label, weight);
@@ -862,7 +931,7 @@ async function listVaults() {
       const title = document.createElement('strong');
       title.textContent = details.name;
       const basket = document.createElement('small');
-      basket.textContent = details.legs.map(([symbol, side]) => `${side === 1 ? 'Long' : 'Short'} ${symbol}`).join(' · ');
+      basket.textContent = details.legs.map(([symbol, side], index) => `${side === 1 ? 'Long' : 'Short'} ${symbol} ${legLeverage(details, index)}x`).join(' · ');
       row.dataset.stage = stage.kind;
       row.dataset.search = (details.name + ' ' + basket.textContent).toLowerCase();
       const identity = document.createElement('span');
@@ -917,10 +986,15 @@ async function listVaults() {
 }
 $('reload-directory').onclick = listVaults;
 $('market-search').oninput = renderPicker;
+$('market-search').onkeydown = event => {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  event.preventDefault();
+  $('market-results').querySelector('button')?.click();
+};
 $('market-results').textContent = 'Loading markets…';
 fetch(api + '/v1/view/exchange/markets', {signal: AbortSignal.timeout(10000)})
   .then(response => { if (!response.ok) throw new Error(); return response.json(); })
-  .then(list => { for (const market of list) markets.set(market.symbol, market); renderPicker(); })
+  .then(list => { for (const market of list) markets.set(market.symbol, market); renderBasket(); })
   .catch(renderPicker);
 void listVaults();
 const invite = new URLSearchParams(location.search).get('vault');

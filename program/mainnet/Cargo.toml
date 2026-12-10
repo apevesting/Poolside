@@ -10,6 +10,7 @@ phoenix-rise-ix = { version = "=0.19.0", default-features = false, features = ["
 pinocchio = "0.9.3"
 solana-pubkey = { version = "4.2", features = ["curve25519"] }
 phoenix-rise-accounts = "=0.19.0"
+phoenix-rise-math = "=0.19.0"
 pinocchio-token = "=0.4.0"
 borsh = { version = "1.7", features = ["derive"] }
 pinocchio-system = "=0.3.0"

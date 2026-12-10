@@ -67,6 +67,17 @@ fn private_vault_invites_and_funding_rules_run_with_phoenix() {
     init.push(1);
     let mut init_accounts = prefix(manager_key);
     init_accounts[1].is_signer = true;
+    assert!(context
+        .try_send_instructions_with_metadata(
+            vec![Instruction {
+                program_id: program,
+                accounts: init_accounts.clone(),
+                data: [init.as_slice(), &[0]].concat(),
+            }],
+            &manager.seed,
+        )
+        .is_err());
+    init.push(2);
     context.send_instructions(
         vec![Instruction {
             program_id: program,

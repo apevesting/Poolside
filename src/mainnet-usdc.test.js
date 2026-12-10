@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {Keypair} from '@solana/web3.js';
-import {buildUsdcDeposit, buildUsdcWithdrawal, submitUsdcTransaction} from './mainnet-usdc.js';
+import {buildMainnetPoolInit, buildUsdcDeposit, buildUsdcWithdrawal, submitUsdcTransaction} from './mainnet-usdc.js';
 
 const params = Object.fromEntries(['programId', 'vault', 'owner', 'canonicalMint'].map(key => [key, Keypair.generate().publicKey]));
 test('deposit converts before funding in the same instruction sequence', () => {
@@ -30,4 +30,22 @@ test('withdrawal transfers the exact payout before conversion and revokes approv
   }
   assert.throws(() => buildUsdcDeposit(params, 0n));
   assert.throws(() => buildUsdcWithdrawal(params, 1));
+});
+
+
+test('mainnet pool initialization appends leverage in market order', () => {
+  const market = {
+    orderbook: Keypair.generate().publicKey,
+    spline: Keypair.generate().publicKey,
+    maxLots: 100n,
+    allocationBps: 5000,
+  };
+  const base = { ...params, markets: [market, {...market, orderbook: Keypair.generate().publicKey}] };
+  const legacy = buildMainnetPoolInit(base);
+  base.markets[1].leverage = 3;
+  const leveraged = buildMainnetPoolInit(base);
+  assert.deepEqual(leveraged.data.subarray(0, -2), legacy.data);
+  assert.deepEqual([...leveraged.data.subarray(-2)], [1, 3]);
+  base.markets[1].leverage = 0;
+  assert.throws(() => buildMainnetPoolInit(base), /Leverage/);
 });
