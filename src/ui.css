@@ -1,0 +1,47 @@
+@theme inline {
+  --color-background: var(--surface);
+  --color-foreground: var(--ink);
+  --color-card: var(--card);
+  --color-card-foreground: var(--ink);
+  --color-primary: var(--ink);
+  --color-primary-foreground: #fff;
+  --color-secondary: var(--blue);
+  --color-secondary-foreground: var(--ink);
+  --color-border: var(--line);
+  --color-input: #768398;
+  --color-ring: #4166a7;
+  --font-sans: Archivo, Arial, sans-serif;
+  --font-mono: 'DM Mono', monospace;
+}
+
+/* shadcn-style primitives hosted by native elements so existing form and dialog behavior is preserved. */
+:is(button, a):where([data-slot="button"]) {
+  @apply inline-block cursor-pointer rounded-[4px] border border-solid border-primary bg-primary px-[.95rem] py-[.7rem] text-primary-foreground no-underline;
+  font: 700 .9rem Archivo, sans-serif;
+}
+
+:is(button, a):where([data-slot="button"]):hover { @apply bg-[#34496c]; }
+:is(button, a):where([data-slot="button"]):disabled { @apply cursor-default opacity-[.45]; }
+
+:is(button, a):where([data-slot="button"])[data-variant="outline"] {
+  @apply bg-transparent text-foreground;
+}
+
+:is(button, a):where([data-slot="button"])[data-variant="outline"]:hover { @apply bg-[#dceee9]; }
+
+input:where([data-slot="input"]), select:where([data-slot="select"]), textarea {
+  @apply mt-[5px] block w-full rounded-[3px] border border-solid border-input bg-white p-[9px];
+  color: inherit;
+  font: inherit;
+}
+
+[data-slot="badge"] {
+  @apply inline-block justify-self-start rounded-full bg-[#e7eaf0] px-[.6rem] py-[.35rem] text-xs font-bold whitespace-nowrap text-[#31425f];
+  line-height: inherit;
+}
+
+[data-slot="card"] { @apply bg-card text-card-foreground; }
+
+[data-slot="dialog"] {
+  @apply border border-solid border-foreground bg-card text-card-foreground;
+}
