@@ -47,19 +47,6 @@ Allocations start evenly split and can be changed in whole percentages totaling 
 
 While deposits are open, the pool shows an indicative paper return using Phoenix prices. New baskets save the creation quotes when available. Existing baskets without saved prices preview from the first quote in the current session. Starting the round locks execution-side quotes and begins the return used for settlement.
 
-## Deploy your own devnet program
-
-Use a funded devnet CLI keypair, a current Agave CLI, and a `cargo-build-sbf` version that supports `--arch v3`.
-
-```sh
-./scripts/deploy-devnet.sh /path/to/devnet-keypair.json
-npm run build
-```
-
-Without a keypair path, the script creates or uses `.devnet/payer.json` and prints its public address so you can fund it. It saves the deployed program ID in `.env.local`. Restart Vite after deployment. To host the demo, publish `dist/` or set `VITE_VAULT_PROGRAM_ID` in your host's build settings before running `npm run build`. Share the hosted URL so invite links open for other users.
-
-For Railway, set `VITE_VAULT_PROGRAM_ID` and `VITE_SOLANA_RPC` on the service and rebuild. Vite puts browser configuration into the public bundle. The program address and public RPC URL are safe to share. Keep wallet keypairs, private RPC credentials, and seed phrases out of `VITE_*` and outside the repository. Production assets are minified and ship without source maps.
-
 ## Mainnet process
 
 Poolside's planned mainnet deposits and withdrawals use **USDC**. Phoenix converts USDC to its canonical collateral token through Ember and converts it back on withdrawal. Poolside's mainnet contract operates in the canonical token. Experimental atomic conversion builders are present, but the wallet experience and end-to-end Ember testing remain unfinished. [Phoenix collateral documentation](https://docs.phoenix.trade/sdk/collateral.md)
@@ -85,10 +72,6 @@ The [mainnet instruction guide](program/mainnet/README.md) documents the separat
 5. **Redeem and collect fees.** Participants claim against the settled balance based on their original shares. Claims clear the receipt's shares. The manager can collect the remaining fees after all shares are redeemed.
 
 The contract builds and the local Phoenix fixture tests cover private vault creation, invites, deposit authorization, deposits, and funding refunds. Unit tests cover payouts and cooldowns. Before a mainnet launch, finish frontend wiring and Phoenix-authorized activation, then verify opening, closing, queued withdrawals, settlement, and redemption in one fixture run.
-
-## Demo video outline
-
-Record one short pitch and screen demo. Start with the idea in one sentence: friends can pool funds and run a shared long/short basket. Then show a manager building a basket, a second wallet depositing, live Phoenix prices and the paper return, and the settlement withdrawal. Open one Solana Explorer receipt to show the devnet transaction. End with what the mainnet integration still needs.
 
 ## Reproduce the checks
 
