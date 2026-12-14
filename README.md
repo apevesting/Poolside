@@ -4,11 +4,11 @@
 
 Follow [@PoolsidePerps on X](https://x.com/PoolsidePerps).
 
-Poolside is a shared trading vault built on Solana. A manager picks a basket of long and short positions, participants add funds, and the vault distributes the final balance based on each participant's share. The hackathon demo runs on devnet with test SOL and simulated trades priced from Phoenix. The separate mainnet contract is designed to execute real Phoenix trades.
+Poolside is a shared trading vault built on Solana. A manager picks a basket of long and short positions, participants add funds, and the vault distributes the final balance based on each participant's share. The hackathon demo uses Devnet SOL and simulates trades at Phoenix prices. The separate mainnet contract is designed to execute real Phoenix trades.
 
 | | Devnet demo | Mainnet integration |
 | --- | --- | --- |
-| User funds | Test SOL | USDC planned. The current contract accepts Phoenix's canonical token. |
+| User funds | Devnet SOL | USDC planned. The current contract accepts Phoenix's canonical token. |
 | Execution | Simulated using Phoenix's live order book | Phoenix orders submitted through Rise |
 | Settlement | Estimated return submitted by the manager | Collateral actually returned to the vault |
 | Status | Deployed and tested with two wallets | Builds, with funding and refund tests passing locally. Full live trade flow and frontend wiring remain open. |
@@ -29,7 +29,7 @@ Open the URL Vite prints. The example environment points to the [deployed devnet
 
 ### Try a deposit first
 
-Open **How it works → Open Deposit Here**, or select **Deposit Here** from **Pools**. The public test pool holds an equally weighted long basket of BTC, SPY, SPCX (SpaceX), and ANT. Connect a devnet wallet, enter an amount, and sign the deposit. While the pool is accepting deposits, you can withdraw your test SOL. Use a fresh pool for the full trading and settlement walkthrough so this one remains available for deposits.
+Open **How it works → Open Deposit Here**, or select **Deposit Here** from **Pools**. The public test pool holds an equally weighted long basket of BTC, SPY, SPCX (SpaceX), and ANT. Connect a devnet wallet, enter an amount, and sign the deposit. While the pool is accepting deposits, you can withdraw your Devnet SOL. Use a fresh pool for the full trading and settlement walkthrough so this one remains available for deposits.
 
 The directory shows each pool's status and paper return. Pool details show basket allocations, balances, and Phoenix candlestick charts for each market. Choose **1H**, **24H**, or **7D** to inspect recent price action.
 
@@ -38,9 +38,9 @@ Managers control the basket and settlement timing. Only the wallet that owns a d
 ### Run a full round
 
 1. **Create a vault.** Pick up to eight Phoenix markets, choose long or short for each, and set the withdrawal fee. Choose public to list it in the directory or private to restrict deposits to invited wallets.
-2. **Pool test SOL.** Share the vault link with a second wallet. Each participant signs their own deposit. In a private vault, the manager must invite the second wallet first.
+2. **Pool Devnet SOL.** Share the vault link with a second wallet. Each participant signs their own deposit. In a private vault, the manager must invite the second wallet first.
 3. **Open the basket.** The app samples Phoenix's best ask for longs and best bid for shorts. The devnet transaction records estimated entry prices, the starting pool balance, and the opening time. Deposits close when the basket opens.
-4. **Close and settle.** The app estimates exits using the opposite side of the order book. The manager submits the simulated return. If it is positive, use **Fund payouts** to add test SOL to the payout reserve before closing.
+4. **Close and settle.** The app estimates exits using the opposite side of the order book. The manager submits the simulated return. If it is positive, use **Fund payouts** to add Devnet SOL to the payout reserve before closing.
 5. **Redeem.** Once the pool settles, each participant selects **Withdraw settlement**. The contract pays the deposit adjusted for the simulated return and configured fee. The app links to each transaction on Solana Explorer.
 
 Allocations start evenly split and can be changed in whole percentages totaling 100%. Only the manager can edit an unsettled basket. Rebalancing a live paper basket carries its cumulative return forward and locks new entry prices. Returns are capped at ±100%.

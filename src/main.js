@@ -49,7 +49,7 @@ let lastSignature = '';
 const $ = id => document.getElementById(id);
 
 $('app').innerHTML = `
-<div class="network-banner"><strong>DEVNET DEMO</strong><span>Uses test SOL and simulated trades. No real funds are traded.</span></div>
+<div class="network-banner"><strong>DEVNET DEMO</strong><span>Uses Devnet SOL and simulated trades. No real funds are traded.</span></div>
 <header><a class="brand" href="./"><img src="/poolside.svg" alt="" width="28" height="28">Poolside</a><nav><a class="faucet" href="https://faucet.solana.com/" target="_blank" rel="noopener noreferrer">Devnet SOL faucet ↗</a><button data-slot="button" id="open-guide" type="button" data-variant="outline">How it works</button><button data-slot="button" id="connect">Connect wallet</button></nav></header>
 <main>
 <section class="hero"><div><h1>Pool your funds. Pick your side.</h1><p class="intro">Poolside lets friends pool funds and trade a shared portfolio of long and short positions on Solana.</p><a class="cta" data-slot="button" href="#vaults">Explore pools</a></div>
@@ -74,7 +74,7 @@ $('app').innerHTML = `
 <div id="market-results"></div><ul id="picked-markets" aria-label="Selected markets"></ul>
 </section>
 <section data-create-step hidden aria-label="Basket allocation" tabindex="-1">
-<div id="allocation-editor"></div><label class="preview-balance">Example pool size (test SOL)<input data-slot="input" id="preview-size" type="number" min="0" step="any" value="10" placeholder="e.g. 10"></label><ul id="basket-list"></ul><p id="rebalance-note" hidden>Saving locks new entry prices. Gains and losses carry forward.</p>
+<div id="allocation-editor"></div><label class="preview-balance">Example pool size (Devnet SOL)<input data-slot="input" id="preview-size" type="number" min="0" step="any" value="10" placeholder="e.g. 10"></label><ul id="basket-list"></ul><p id="rebalance-note" hidden>Saving locks new entry prices. Gains and losses carry forward.</p>
 </section>
 </div>
 <p id="create-status" role="status"></p><div class="dialog-receipt" id="create-receipt"></div>
@@ -83,9 +83,9 @@ $('app').innerHTML = `
 </dialog>
 <dialog data-slot="dialog" id="details-dialog" class="pool-dialog" aria-labelledby="vault-name"><header><div class="pool-header-title"><strong>Pool details</strong><button data-slot="button" id="share" type="button" class="pool-icon-button" aria-label="Copy invite link" title="Copy invite link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1.5l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1-.5l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7"/></svg></button><button data-slot="button" id="refresh" type="button" class="pool-icon-button" aria-label="Refresh pool" title="Refresh pool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2.3L20 12M4 12l2.8 5.3A7 7 0 0 0 18.4 15"/></svg></button></div><div class="pool-header-actions"><a id="address" target="_blank" rel="noopener noreferrer" aria-label="View pool account on Solana Explorer (opens in a new tab)">View transaction ↗</a><form method="dialog"><button data-slot="button" aria-label="Close pool details">×</button></form></div></header><div id="vault"></div><p id="details-status" role="status"></p><div class="dialog-receipt" id="details-receipt"></div></dialog>
 <dialog data-slot="dialog" id="guide-dialog" class="pool-dialog" aria-labelledby="guide-title"><header><h2 id="guide-title">How Poolside works</h2><form method="dialog"><button data-slot="button" aria-label="Close guide">×</button></form></header><div class="pool-guide">
-<p>Poolside uses test SOL on Solana devnet and simulates trades with live Phoenix prices. On Solana mainnet, pools will use USDC, and creators will manage them the same way.</p>
+<p>Poolside uses Devnet SOL and simulates trades with live Phoenix prices. On Solana mainnet, pools will use USDC, and creators will manage them the same way.</p>
 <ol>
-<li><strong>Join a pool.</strong> Connect a devnet wallet, choose a pool accepting deposits, and deposit test SOL.</li>
+<li><strong>Join a pool.</strong> Connect a devnet wallet, choose a pool accepting deposits, and deposit Devnet SOL.</li>
 <li><strong>Follow the basket.</strong> Check the market charts and paper return in pool details. While deposits are open, the return is a preview.</li>
 <li><strong>Withdraw.</strong> You can take back your deposit while the pool is funding. Once trading starts, wait for the manager to settle, then claim your share.</li>
 </ol>
@@ -436,7 +436,7 @@ function renderPerformance(target, pool, address, contribution = 0n) {
   target.append(value, ' ' + label);
   target.dataset.return = returns < 0 ? 'loss' : returns > 0 ? 'gain' : 'flat';
   if (pool.open && contribution > 0n) {
-    target.append(' · Your paper gain/loss: ' + format(Number(contribution) / 1e9 * returns) + ' test SOL');
+    target.append(' · Your paper gain/loss: ' + format(Number(contribution) / 1e9 * returns) + ' Devnet SOL');
   }
 }
 function updatePnl() {
@@ -505,10 +505,10 @@ function renderVault() {
   const payout = gross - gross * BigInt(vault.fee) / 10000n;
   target.innerHTML = `<div class="pool-detail-heading"><div><small>${vault.private ? 'Private pool' : 'Public pool'}</small><h2 id="vault-name"></h2></div><div class="pool-head-metrics"><span data-slot="badge" class="pool-stage ${stage.kind}">${stage.label}</span><p id="pnl" class="pool-performance pool-head-return"></p></div></div>
   <ol class="round-timeline" aria-label="Round progress">${timeline}</ol>
-  <section class="pool-overview" aria-label="Pool allocation and deposits"><div id="vault-legs"></div><div class="pool-balances"><div><small>Pooled · test SOL</small><strong id="vault-total"></strong></div><div><small>Your deposit · test SOL</small><strong id="vault-share"></strong></div></div></section>
+  <section class="pool-overview" aria-label="Pool allocation and deposits"><div id="vault-legs"></div><div class="pool-balances"><div><small>Pooled · Devnet SOL</small><strong id="vault-total"></strong></div><div><small>Your deposit · Devnet SOL</small><strong id="vault-share"></strong></div></div></section>
   ${depositStatus ? `<p class="pool-notice">${depositStatus}</p>` : ''}<p id="terms"></p>
   ${vault.entry ? '<div class="pool-positions"><h3>Paper positions</h3><p id="initial-balance"></p><ul id="entry-log"></ul></div>' : ''}
-  ${canDeposit || canWithdraw || canFundReserve ? `<form id="fund"><label>Amount in devnet SOL<input data-slot="input" name="amount" type="number" placeholder="e.g. 0.5" min="0.000000001" step="0.000000001" required></label><div class="actions">${canDeposit ? '<button data-slot="button" value="1">Deposit</button>' : ''}${canWithdraw ? '<button data-slot="button" value="2">Withdraw</button>' : ''}${canFundReserve ? '<button data-slot="button" value="7">Fund payouts</button>' : ''}</div></form>` : ''}
+  ${canDeposit || canWithdraw || canFundReserve ? `<form id="fund"><label>Amount in Devnet SOL<input data-slot="input" name="amount" type="number" placeholder="e.g. 0.5" min="0.000000001" step="0.000000001" required></label><div class="actions">${canDeposit ? '<button data-slot="button" value="1">Deposit</button>' : ''}${canWithdraw ? '<button data-slot="button" value="2">Withdraw</button>' : ''}${canFundReserve ? '<button data-slot="button" value="7">Fund payouts</button>' : ''}</div></form>` : ''}
   ${vault.private && user?.equals(vault.manager) ? '<form id="invite-wallet"><label>Invite a wallet<input data-slot="input" name="wallet" placeholder="Solana wallet address" required></label><button data-slot="button">Allow wallet</button></form>' : ''}
   <details class="pool-scenario"><summary>What if a market moves?</summary>
   <div class="scenario-controls"><label>Market<select data-slot="select" id="scenario-market"></select></label><label>Price move <output id="scenario-move-value">0%</output><input data-slot="input" id="scenario-move" type="range" min="-25" max="25" step="0.5" value="0"></label></div>
@@ -518,9 +518,9 @@ function renderVault() {
   ${redeemable ? '<button data-slot="button" id="redeem">Withdraw settlement</button><p id="payout"></p>' : ''}
   ${owner && vault.total === 0n && vault.reserve > 0 ? '<button data-slot="button" id="sweep">Withdraw reserve and fees</button>' : ''}`;
   $('terms').textContent = (vault.fee / 100) + '% withdrawal fee'
-    + (vault.settled ? ' · Withdrawals available' : ' · ' + format(vault.reserve / 1e9) + ' test SOL payout reserve');
+    + (vault.settled ? ' · Withdrawals available' : ' · ' + format(vault.reserve / 1e9) + ' Devnet SOL payout reserve');
   if ($('redeem')) {
-    $('payout').textContent = 'Your payout: ' + format(Number(payout) / 1e9) + ' test SOL after fees';
+    $('payout').textContent = 'Your payout: ' + format(Number(payout) / 1e9) + ' Devnet SOL after fees';
     $('redeem').onclick = () => run(async () => {
       await transact(selected, 2, Buffer.alloc(8), true);
       await refresh();
@@ -553,12 +553,12 @@ function renderVault() {
     openCreateForm();
   };
   if (vault.entry) {
-    $('initial-balance').textContent = 'Opened with ' + format(Number(vault.initialTotal) / 1e9) + ' test SOL on ' + new Date(vault.openedAt).toLocaleString();
+    $('initial-balance').textContent = 'Opened with ' + format(Number(vault.initialTotal) / 1e9) + ' Devnet SOL on ' + new Date(vault.openedAt).toLocaleString();
     $('entry-log').replaceChildren(...vault.details.legs.map(([symbol, side], index) => {
       const row = document.createElement('li');
       const allocated = Number(vault.initialTotal) / 1e9 * Math.max(0, 1 + (vault.entry.checkpoint ?? 0)) * allocation(vault.details, index);
       const exit = vault.exit ? ' → ' + usd(vault.exit.values[index]) : '';
-      row.textContent = (side === 1 ? 'Long ' : 'Short ') + symbol + ' · ' + usd(vault.entry.values[index]) + exit + ' · ' + format(allocated * legLeverage(vault.details, index)) + ' test SOL exposure';
+      row.textContent = (side === 1 ? 'Long ' : 'Short ') + symbol + ' · ' + usd(vault.entry.values[index]) + exit + ' · ' + format(allocated * legLeverage(vault.details, index)) + ' Devnet SOL exposure';
       return row;
     }));
   }
@@ -608,7 +608,7 @@ function renderVault() {
       const returns = paperReturn(vault, payload.values);
       const bps = Math.max(-10000, Math.min(10000, Math.round(returns * 10000)));
       const required = vault.total * BigInt(Math.max(0, bps)) / 10000n;
-      if (required > BigInt(vault.reserve)) throw new Error('Add ' + Number(required - BigInt(vault.reserve)) / 1e9 + ' test SOL to fund the simulated profit before closing.');
+      if (required > BigInt(vault.reserve)) throw new Error('Add ' + Number(required - BigInt(vault.reserve)) / 1e9 + ' Devnet SOL to fund the simulated profit before closing.');
       const settlement = Buffer.alloc(2);
       settlement.writeInt16LE(bps);
       encoded = Buffer.concat([settlement, encodeTradeEvent(payload, vault.exitSpace)]);
@@ -877,7 +877,7 @@ function updateBasketPreview() {
     const assigned = size * weights.get(symbol) / 100;
     const position = assigned * (leverageByMarket.get(symbol) ?? 1);
     exposure.textContent = Number.isFinite(size) && size >= 0
-      ? `${format(assigned)} test SOL allocated → ${format(position)} test SOL exposure`
+      ? `${format(assigned)} Devnet SOL allocated → ${format(position)} Devnet SOL exposure`
       : 'Enter a pool size to preview exposure.';
   }
 }
@@ -1115,7 +1115,7 @@ async function listVaults() {
 
       listedPerformance.set(address, {target:rowReturn, pool:performanceData});
       const balance = document.createElement('span');
-      balance.textContent = amount + ' test SOL';
+      balance.textContent = amount + ' Devnet SOL';
       balance.className = 'pool-row-balance';
       identity.append(title, status);
       const stats = document.createElement('div');
