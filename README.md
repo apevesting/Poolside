@@ -47,9 +47,11 @@ Allocations start evenly split and can be changed in whole percentages totaling 
 
 While deposits are open, the pool shows an indicative paper return using Phoenix prices. New baskets save the creation quotes when available. Existing baskets without saved prices preview from the first quote in the current session. Starting the round locks execution-side quotes and begins the return used for settlement.
 
-## Mainnet release status
+## Mainnet contract
 
-The mainnet program includes vault creation, trading, settlement, and redemption. Poolside’s mainnet client code builds **USDC** deposits, funding refunds, and settlement claims. Ember converts between USDC and Phoenix’s collateral token in the same transaction as the vault action. The vault holds Phoenix collateral. The deployed site currently runs on devnet. Mainnet launch requires wallet integration, Phoenix trader activation, and verification of a full round through redemption. [Phoenix collateral documentation](https://docs.phoenix.trade/sdk/collateral.md)
+The mainnet program includes vault creation, trading, settlement, and redemption. Poolside’s mainnet client code builds **USDC** deposits, funding refunds, and settlement claims. Ember converts between USDC and Phoenix’s collateral token in the same transaction as the vault action. The vault holds Phoenix collateral. The deployed site currently runs on devnet.
+
+The [mainnet program guide](program/mainnet/README.md) explains how the contract works, including its instructions, accounts, and local tests.
 
 ### How a basket and its accounts fit together
 
@@ -63,7 +65,7 @@ Each devnet basket entry has a leverage picker based on Phoenix market limits. T
 
 Participants sign their own deposits, refunds, and claims. When the pool moves collateral into or out of Phoenix, the Poolside program signs for the vault’s trader using the vault authority. The local tests cover USDC deposits and funding refunds. Settlement claims and the full Phoenix withdrawal flow still need end-to-end testing.
 
-The [mainnet instruction guide](program/mainnet/README.md) documents the separate Pinocchio program and its transaction accounts. The intended flow is:
+The intended flow is:
 
 1. **Initialize and fund.** Create a vault, configure the basket, fee, cooldown, and visibility, and create the vault's collateral token account. Depositors receive shares for the collateral they contribute. Funding-phase refunds return a participant's own uncommitted collateral.
 2. **Register and activate.** Register a Phoenix trader for the vault's program-derived authority. Phoenix-authorized activation is a separate transaction. The vault verifies readiness before entering the trading phase.
