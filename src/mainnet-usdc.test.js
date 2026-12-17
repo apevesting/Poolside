@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {Keypair} from '@solana/web3.js';
-import {buildMainnetPoolInit, buildUsdcDeposit, buildUsdcWithdrawal, submitUsdcTransaction} from './mainnet-usdc.js';
+import {Keypair, SystemInstruction} from '@solana/web3.js';
+import {buildMainnetPoolCreation, buildMainnetPoolInit, buildUsdcDeposit, buildUsdcWithdrawal, submitUsdcTransaction} from './mainnet-usdc.js';
 
 const params = Object.fromEntries(['programId', 'vault', 'owner', 'canonicalMint'].map(key => [key, Keypair.generate().publicKey]));
 test('deposit converts before funding in the same instruction sequence', () => {
@@ -48,4 +48,26 @@ test('mainnet pool initialization appends leverage in market order', () => {
   assert.deepEqual([...leveraged.data.subarray(-2)], [1, 3]);
   base.markets[1].leverage = 0;
   assert.throws(() => buildMainnetPoolInit(base), /Leverage/);
+});
+
+
+test('pool creation allocates the vault before initializing it', async () => {
+  const connection = {
+    async getMinimumBalanceForRentExemption(space) {
+      assert.equal(space, 1024);
+      return 8_000_000;
+    },
+  };
+  const [allocate, initialize] = await buildMainnetPoolCreation(connection, {
+    ...params,
+    markets: [{orderbook: Keypair.generate().publicKey, spline: Keypair.generate().publicKey,
+      maxLots: 100n, allocationBps: 10_000}],
+  });
+  const account = SystemInstruction.decodeCreateAccount(allocate);
+  assert.equal(account.space, 1024);
+  assert.equal(account.lamports, 8_000_000);
+  assert.ok(account.newAccountPubkey.equals(params.vault));
+  assert.ok(account.programId.equals(params.programId));
+  assert.ok(initialize.keys[1].pubkey.equals(account.newAccountPubkey));
+  assert.equal(initialize.keys[1].isSigner, true);
 });

@@ -1,3 +1,7 @@
+import { Button } from './components/ui/button.jsx';
+import { NativeSelect } from './components/ui/native-select.jsx';
+import { renderView } from './render-view.js';
+
 const ranges = {
   '1H': {hours: 1, interval: '1m'},
   '24H': {hours: 24, interval: '15m'},
@@ -18,19 +22,26 @@ export function createPoolChart(root, {api, usd, address, symbols, quote, events
   let range = choice.range ?? '24H';
   let inspected = null;
   let lastPaint = '';
-  root.innerHTML = '<h3>Market price action</h3><div class="chart-controls"><label>Market<select data-slot="select"></select></label><div class="chart-ranges" role="group" aria-label="Chart range"></div></div><div class="chart-summary"></div><div class="chart-plot"></div><p class="chart-hint">Focus the chart and use the left and right arrow keys to inspect prices.</p><ul class="chart-events" aria-label="Trade markers"></ul><p class="chart-bar" aria-live="polite"></p>';
+  renderView(root, <>
+    <h3>Market price action</h3>
+    <div className="chart-controls">
+      <label>Market<NativeSelect defaultValue={symbol}>
+        {symbolOptions.map(market => <option key={market}>{market}</option>)}
+      </NativeSelect></label>
+      <div className="chart-ranges" role="group" aria-label="Chart range">
+        {Object.keys(ranges).map(label => <Button key={label} type="button">{label}</Button>)}
+      </div>
+    </div>
+    <div className="chart-summary" /><div className="chart-plot" />
+    <p className="chart-hint">Focus the chart and use the left and right arrow keys to inspect prices.</p>
+    <ul className="chart-events" aria-label="Trade markers" /><p className="chart-bar" aria-live="polite" />
+  </>);
   const select = root.querySelector('select');
-  for (const market of symbolOptions) select.add(new Option(market, market));
-  select.value = symbol;
-  const buttons = Object.keys(ranges).map(label => {
-    const button = document.createElement('button');
-    button.dataset.slot = 'button';
-    button.type = 'button';
-    button.textContent = label;
-    button.onclick = () => { range = label; change(); };
-    root.querySelector('.chart-ranges').append(button);
-    return button;
-  });
+  const buttons = root.querySelectorAll('.chart-ranges button');
+  for (const button of buttons) button.onclick = () => {
+    range = button.textContent;
+    change();
+  };
   select.onchange = () => { symbol = select.value; change(); };
   const summary = root.querySelector('.chart-summary');
   const plot = root.querySelector('.chart-plot');
@@ -77,8 +88,8 @@ export function createPoolChart(root, {api, usd, address, symbols, quote, events
     inspected = null;
     legend.replaceChildren();
     if (!bars.length) {
-      plot.textContent = state?.failed ? 'Recent price action is unavailable. Retrying automatically.'
-        : state?.pending ? 'Loading Phoenix candles…' : 'No trades in this range. Try a longer range.';
+      renderView(plot, state?.failed ? 'Recent price action is unavailable. Retrying automatically.'
+        : state?.pending ? 'Loading Phoenix candles…' : 'No trades in this range. Try a longer range.');
       barLabel.textContent = '';
       return;
     }
@@ -95,22 +106,39 @@ export function createPoolChart(root, {api, usd, address, symbols, quote, events
     const x = i => left + (i + .5) * step;
     const grid = [0, .5, 1].map(ratio => {
       const tick = upper - ratio * (upper - lower);
-      return `<line class="chart-grid" x1="${left}" y1="${y(tick)}" x2="${left + chartWidth}" y2="${y(tick)}"/><text x="${left + chartWidth + 6}" y="${y(tick) + 4}">${usd(tick)}</text>`;
-    }).join('');
+      return <g key={ratio}>
+        <line className="chart-grid" x1={left} y1={y(tick)} x2={left + chartWidth} y2={y(tick)} />
+        <text x={left + chartWidth + 6} y={y(tick) + 4}>{usd(tick)}</text>
+      </g>;
+    });
     const candles = bars.map((bar, i) => {
       const center = x(i), body = Math.max(1, Math.min(10, step * .6));
       const color = bar.close >= bar.open ? 'up' : 'down';
-      return `<g class="${color}"><line x1="${center}" y1="${y(bar.high)}" x2="${center}" y2="${y(bar.low)}"/><rect x="${center - body / 2}" y="${Math.min(y(bar.open),y(bar.close))}" width="${body}" height="${Math.max(1,Math.abs(y(bar.open) - y(bar.close)))}"/></g>`;
-    }).join('');
+      return <g className={color} key={bar.time}>
+        <line x1={center} y1={y(bar.high)} x2={center} y2={y(bar.low)} />
+        <rect x={center - body / 2} y={Math.min(y(bar.open), y(bar.close))}
+          width={body} height={Math.max(1, Math.abs(y(bar.open) - y(bar.close)))} />
+      </g>;
+    });
     const markers = visibleEvents.map(event => {
       const index = bars.findLastIndex(bar => bar.time <= event.time);
       const item = document.createElement('li');
       item.style.setProperty('--market-color', event.color);
       item.textContent = event.label + ' · ' + usd(event.price) + ' · ' + timeLabel(event.time);
       legend.append(item);
-      return `<g class="chart-event"><line x1="${x(index)}" x2="${x(index)}" y1="${top}" y2="${top + chartHeight}"/><circle cx="${x(index)}" cy="${y(event.price)}" r="5" fill="${event.color}"><title>${event.label} · ${usd(event.price)}</title></circle></g>`;
-    }).join('');
-    plot.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" tabindex="0"><g>${grid}${candles}${markers}</g><text x="${left}" y="171">${timeLabel(bars[0].time)}</text><text x="${left + chartWidth}" y="171" text-anchor="end">${timeLabel(latest.time)}</text></svg>`;
+      return <g className="chart-event" key={event.label}>
+        <line x1={x(index)} x2={x(index)} y1={top} y2={top + chartHeight} />
+        <circle cx={x(index)} cy={y(event.price)} r={5} fill={event.color}>
+          <title>{event.label} · {usd(event.price)}</title>
+        </circle>
+      </g>;
+    });
+    renderView(plot, <svg viewBox={`0 0 ${width} ${height}`} role="img" tabIndex={0}>
+      <g>{grid}{candles}{markers}</g>
+      <text x={left} y={171}>{timeLabel(bars[0].time)}</text>
+      <text x={left + chartWidth} y={171} textAnchor="end">{timeLabel(latest.time)}</text>
+    </svg>);
+
     const svg = plot.firstElementChild;
     svg.setAttribute('aria-label', `${symbol} Phoenix price chart, ${range}. From ${timeLabel(bars[0].time)} to ${timeLabel(latest.time)}. Lowest ${usd(low)}, highest ${usd(high)}. Use left and right arrow keys to inspect candles.`);
     function describe(index) {

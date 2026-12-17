@@ -221,3 +221,12 @@ footer .social-link{color:#fff;font-weight:700;text-underline-offset:3px}
 .chart-events li{border-left:4px solid var(--market-color);padding-left:.35rem}
 .chart-event line{stroke:#17243b;stroke-dasharray:3 3;opacity:.5}
 .chart-event circle{stroke:#17243b;stroke-width:1.5}
+
+/* Fit shadcn controls to Poolside's existing dialog and toolbar layouts. */
+[data-slot="native-select-wrapper"] { @apply w-full; }
+[data-slot="native-select"] { @apply mt-[5px] h-auto bg-white; }
+[data-slot="button"] { @apply h-auto; }
+#market-results [data-slot="button"] { @apply whitespace-normal; }
+@media (max-width: 500px) {
+  #details-dialog > header { @apply flex-wrap; }
+}

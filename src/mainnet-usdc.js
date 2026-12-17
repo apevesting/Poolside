@@ -75,6 +75,23 @@ export function buildMainnetPoolInit({programId, vault, owner, markets, isPrivat
   return new TransactionInstruction({programId, keys:[meta(owner, false, true), meta(vault, true, true), meta(CONFIG)], data});
 }
 
+// The caller signs with both the wallet and the new vault keypair.
+export async function buildMainnetPoolCreation(connection, params) {
+  const initialize = buildMainnetPoolInit(params);
+  const space = 1024;
+  const lamports = await connection.getMinimumBalanceForRentExemption(space, 'confirmed');
+  return [
+    SystemProgram.createAccount({
+      fromPubkey: params.owner,
+      newAccountPubkey: params.vault,
+      programId: params.programId,
+      space,
+      lamports,
+    }),
+    initialize,
+  ];
+}
+
 export function buildUsdcDeposit(params, amount) {
   const a = accounts(params);
   return [createAta(a, a.canonicalMint, a.owner), createAta(a, a.canonicalMint, a.authority), ember(a, 'deposit', amount), pool(a, 1, amount)];

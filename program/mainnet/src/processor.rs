@@ -36,6 +36,7 @@ use crate::lifecycle::{
 };
 use crate::{deposit, key, register_trader, trade, withdraw, VaultIdentity};
 
+const VAULT_SPACE: usize = 1024;
 const RECEIPT_SPACE: usize = 80;
 
 #[derive(BorshDeserialize)]
@@ -56,7 +57,7 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
     if !actor.is_signer() || !state.is_writable() || !state.is_owned_by(program) {
         return Err(ProgramError::InvalidAccountData);
     }
-    let mint = canonical_mint(exchange)?;
+    let (mint, perp_asset_map, quote_decimals) = exchange_config(exchange)?;
     let vault = VaultIdentity {
         program: Pubkey::new_from_array(*program),
         vault: Pubkey::new_from_array(*state.key()),
@@ -65,6 +66,9 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
     if action == 0 {
         if !state.is_signer() || !rest.is_empty() || payload.len() > 600 {
             return Err(ProgramError::InvalidArgument);
+        }
+        if state.data_len() < VAULT_SPACE {
+            return Err(ProgramError::AccountDataTooSmall);
         }
         let mut leverage = payload;
         let config =
@@ -220,8 +224,10 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
             };
             let (gti, atb) = split_arenas(arenas, &ticks_a[16..])?;
             if !closing {
+                if asset_map.key() != &perp_asset_map || quote_decimals != 6 {
+                    return Err(ProgramError::InvalidAccountData);
+                }
                 let expected = allocated_lots(
-                    exchange,
                     asset_map,
                     book,
                     market,
@@ -378,10 +384,9 @@ pub fn process(program: &RawKey, accounts: &[AccountInfo], data: &[u8]) -> Progr
     store_state(state, &round)
 }
 
-// Size each opening at 1x the original pooled collateral, using the Phoenix
+// Size each opening using the chosen leverage on the original collateral and the Phoenix
 // mark and tick size. Rounding down avoids spending beyond the target budget.
 fn allocated_lots(
-    exchange: &AccountInfo,
     asset_map: &AccountInfo,
     book: &AccountInfo,
     market: &Market,
@@ -395,12 +400,6 @@ fn allocated_lots(
         return Err(ProgramError::IllegalOwner);
     }
     key(book, Pubkey::new_from_array(market.orderbook))?;
-    let exchange_data = exchange.try_borrow_data()?;
-    let config = GlobalConfig::try_from_account_bytes(&exchange_data)
-        .map_err(|_| ProgramError::InvalidAccountData)?;
-    if asset_map.key() != &config.perp_asset_map_key() || config.quote_decimals() != 6 {
-        return Err(ProgramError::InvalidAccountData);
-    }
     let book_data = book.try_borrow_data()?;
     let orderbook = Orderbook::try_from_account_bytes(&book_data)
         .map_err(|_| ProgramError::InvalidAccountData)?;
@@ -420,6 +419,10 @@ fn allocated_lots(
         || params.tick_size != orderbook.header().tick_size_in_quote_lots_per_base_lot
     {
         return Err(ProgramError::InvalidAccountData);
+    }
+    // The vault trades through the shared Phoenix trader.
+    if entry.metadata.risk_params().isolated_only != 0 {
+        return Err(ProgramError::InvalidArgument);
     }
     let price = entry.metadata.oracle_price().mark_price.price;
     let slot = Clock::get()?.slot;
@@ -517,7 +520,7 @@ mod allocation_tests {
     }
 }
 
-fn canonical_mint(exchange: &AccountInfo) -> Result<Pubkey, ProgramError> {
+fn exchange_config(exchange: &AccountInfo) -> Result<(Pubkey, RawKey, u8), ProgramError> {
     key(exchange, PROD_PHOENIX_GLOBAL_CONFIGURATION)?;
     if !exchange.is_owned_by(PROD_PHOENIX_PROGRAM_ID.as_array()) {
         return Err(ProgramError::IllegalOwner);
@@ -525,7 +528,11 @@ fn canonical_mint(exchange: &AccountInfo) -> Result<Pubkey, ProgramError> {
     let data = exchange.try_borrow_data()?;
     let config = GlobalConfig::try_from_account_bytes(&data)
         .map_err(|_| ProgramError::InvalidAccountData)?;
-    Ok(Pubkey::new_from_array(config.canonical_token_mint_key()))
+    Ok((
+        Pubkey::new_from_array(config.canonical_token_mint_key()),
+        config.perp_asset_map_key(),
+        config.quote_decimals(),
+    ))
 }
 
 fn number(bytes: &[u8]) -> Result<u64, ProgramError> {

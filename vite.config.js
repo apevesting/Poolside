@@ -3,6 +3,7 @@ import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig({
   plugins: [tailwindcss()],
+  esbuild: { jsx: 'automatic' },
   build: {
     minify: true,
     sourcemap: false,

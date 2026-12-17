@@ -4,7 +4,10 @@ import { SolanaSignTransaction, SolanaSignAndSendTransaction } from '@solana/wal
 import bs58 from 'bs58';
 import { Connection, PublicKey, SystemProgram, Transaction, TransactionInstruction } from '@solana/web3.js';
 import { Buffer } from 'buffer';
-import { createPoolChart } from './pool-chart.js';
+import { createPoolChart } from './pool-chart.jsx';
+import { PoolsideApp, PoolDetails } from './poolside-views.jsx';
+import { renderView } from './render-view.js';
+import { buttonVariants } from './components/ui/button.jsx';
 import {legLeverage, marketMaxLeverage, paperReturn} from './leverage.js';
 import './style.css';
 globalThis.Buffer ??= Buffer;
@@ -35,6 +38,7 @@ let createStep = 0;
 const markets = new Map();
 const prices = new Map();
 let updatePoolChart;
+let detailsRender = 0;
 const books = new Map();
 const subscribedBooks = new Set();
 const vaultSize = 1136;
@@ -48,52 +52,7 @@ let user, selected, vault, deposit = 0n, busy = false;
 let lastSignature = '';
 const $ = id => document.getElementById(id);
 
-$('app').innerHTML = `
-<div class="network-banner"><strong>DEVNET DEMO</strong><span>Uses Devnet SOL and simulated trades. No real funds are traded.</span></div>
-<header><a class="brand" href="./"><img src="/poolside.svg" alt="" width="28" height="28">Poolside</a><nav><a class="faucet" href="https://faucet.solana.com/" target="_blank" rel="noopener noreferrer">Devnet SOL faucet ↗</a><button data-slot="button" id="open-guide" type="button" data-variant="outline">How it works</button><button data-slot="button" id="connect">Connect wallet</button></nav></header>
-<main>
-<section class="hero"><div><h1>Pool your funds. Pick your side.</h1><p class="intro">Poolside lets friends pool funds and trade a shared portfolio of long and short positions on Solana.</p><a class="cta" data-slot="button" href="#vaults">Explore pools</a></div>
-<aside class="board" data-slot="card"><div class="board-title"><span>Phoenix markets</span><small id="feed">Connecting</small></div><div id="quotes"></div></aside></section>
-<section id="vaults">
-<div class="directory"><div><h2>Pools</h2><p>Browse public pools, see what they’re trading, and join while deposits are open.</p></div><button data-slot="button" id="open-create" type="button">Create pool</button></div>
-<div id="featured-pool"></div><div class="pool-filters"><label>Search pools<input data-slot="input" id="pool-search" type="search" placeholder="e.g. Weekend Trades or SOL"></label><label>Status<select data-slot="select" id="pool-filter"><option value="all">All statuses</option><option value="funding">Accepting deposits</option><option value="trading">Trading</option><option value="settled">Settled</option></select></label><button data-slot="button" id="reload-directory" type="button">Refresh</button></div>
-<div id="directory" aria-live="polite"></div><p id="pool-filter-empty" hidden>No pools match these filters.</p>
-<p id="status" role="status"></p><div id="receipt"></div></section></main>
-<dialog data-slot="dialog" id="create-dialog" class="pool-dialog" aria-labelledby="create-title">
-<header><h2 id="create-title">Create a pool</h2><form method="dialog"><button data-slot="button" aria-label="Close create pool">×</button></form></header>
-<form id="create" novalidate>
-<ol class="create-progress" aria-label="Form progress"><li>Details</li><li>Markets</li><li>Allocation</li></ol>
-<div id="create-body">
-<section data-create-step>
-<label>Pool name<input data-slot="input" name="name" maxlength="32" placeholder="e.g. Weekend Trades" required></label>
-<div class="create-settings"><label>Visibility<select data-slot="select" name="visibility"><option value="0">Public</option><option value="1">Private · invited wallets only</option></select></label>
-<label>Withdrawal fee (%)<input data-slot="input" name="fee" type="number" min="0" max="10" step="0.01" value="0" placeholder="0.00" required></label></div>
-</section>
-<section data-create-step hidden>
-<label>Search Phoenix markets<input data-slot="input" id="market-search" type="search" placeholder="e.g. SOL, Bitcoin, or equities" autocomplete="off"></label>
-<div id="market-results"></div><ul id="picked-markets" aria-label="Selected markets"></ul>
-</section>
-<section data-create-step hidden aria-label="Basket allocation" tabindex="-1">
-<div id="allocation-editor"></div><label class="preview-balance">Example pool size (Devnet SOL)<input data-slot="input" id="preview-size" type="number" min="0" step="any" value="10" placeholder="e.g. 10"></label><ul id="basket-list"></ul><p id="rebalance-note" hidden>Saving locks new entry prices. Gains and losses carry forward.</p>
-</section>
-</div>
-<p id="create-status" role="status"></p><div class="dialog-receipt" id="create-receipt"></div>
-<div class="create-actions"><button data-slot="button" id="create-back" data-variant="outline" type="button" hidden>Back</button><button data-slot="button" id="create-next" type="submit">Continue</button></div>
-</form>
-</dialog>
-<dialog data-slot="dialog" id="details-dialog" class="pool-dialog" aria-labelledby="vault-name"><header><div class="pool-header-title"><strong>Pool details</strong><button data-slot="button" id="share" type="button" class="pool-icon-button" aria-label="Copy invite link" title="Copy invite link"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.1.5l3-3a5 5 0 0 0-7.1-7.1l-1.7 1.7"/><path d="M14 11a5 5 0 0 0-7.1-.5l-3 3a5 5 0 0 0 7.1 7.1l1.7-1.7"/></svg></button><button data-slot="button" id="refresh" type="button" class="pool-icon-button" aria-label="Refresh pool" title="Refresh pool"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M4 17v-5h5"/><path d="M5.6 9a7 7 0 0 1 11.6-2.3L20 12M4 12l2.8 5.3A7 7 0 0 0 18.4 15"/></svg></button></div><div class="pool-header-actions"><a id="address" target="_blank" rel="noopener noreferrer" aria-label="View pool account on Solana Explorer (opens in a new tab)">View transaction ↗</a><form method="dialog"><button data-slot="button" aria-label="Close pool details">×</button></form></div></header><div id="vault"></div><p id="details-status" role="status"></p><div class="dialog-receipt" id="details-receipt"></div></dialog>
-<dialog data-slot="dialog" id="guide-dialog" class="pool-dialog" aria-labelledby="guide-title"><header><h2 id="guide-title">How Poolside works</h2><form method="dialog"><button data-slot="button" aria-label="Close guide">×</button></form></header><div class="pool-guide">
-<p>Poolside uses Devnet SOL and simulates trades with live Phoenix prices. On Solana mainnet, pools will use USDC, and creators will manage them the same way.</p>
-<ol>
-<li><strong>Join a pool.</strong> Connect a devnet wallet, choose a pool accepting deposits, and deposit Devnet SOL.</li>
-<li><strong>Follow the basket.</strong> Check the market charts and paper return in pool details. While deposits are open, the return is a preview.</li>
-<li><strong>Withdraw.</strong> You can take back your deposit while the pool is funding. Once trading starts, wait for the manager to settle, then claim your share.</li>
-</ol>
-<p><strong>Managing a pool?</strong> Choose long or short markets, set allocations totaling 100%, and share the pool link. To make changes, connect the creator wallet and select <strong>Edit basket</strong>. Starting paper trading locks entry prices and closes deposits.</p>
-<p><strong>Your deposit is yours to withdraw.</strong> Only your wallet can withdraw your share. The manager can settle the pool, and basket gains or losses affect what you receive.</p>
-<button data-slot="button" id="open-practice-pool" type="button">Open Deposit Here</button>
-</div></dialog>
-<dialog data-slot="dialog" id="wallet-dialog" aria-labelledby="wallet-title"><h2 id="wallet-title">Connect a devnet wallet</h2><div id="wallet-options"></div><form method="dialog"><button data-slot="button">Cancel</button></form></dialog><footer><strong class="brand"><img src="/poolside.svg" alt="" width="28" height="28">Poolside</strong><span>Devnet SOL deposits. Paper trades at Phoenix prices.</span><a class="social-link" href="https://x.com/PoolsidePerps" target="_blank" rel="noopener noreferrer">Poolside on X ↗</a></footer>`;
+renderView($('app'), <PoolsideApp />);
 
 function fresh(symbol) {
   const quote = prices.get(symbol);
@@ -158,17 +117,25 @@ function record(symbol, value, source, slot) {
   if (source === 'mark' && current?.source === 'mid' || current && slot < current.slot) return;
   prices.set(symbol, {value, source, slot, time: Date.now()});
 }
+const pendingMarks = new Set();
 async function rest() {
   const symbols = new Set([...featured, ...basket.keys(), ...(vault?.details.legs.map(([symbol]) => symbol) ?? []), ...(featuredPerformance?.details.legs.map(([symbol]) => symbol) ?? [])]);
   for (const {pool} of listedPerformance.values()) {
     if (pool.open || pool.settled) continue;
     for (const [symbol] of pool.details.legs) if (symbols.size < 16) symbols.add(symbol);
   }
-  await Promise.allSettled([...symbols].filter(symbol => fresh(symbol)?.source !== 'mid').map(async symbol => {
-    const response = await fetch(api + '/v1/market/' + symbol + '/mark-price', {signal: AbortSignal.timeout(8000)});
-    if (!response.ok) return;
-    const data = await response.json();
-    record(symbol, data.markPrice?.price, 'mark', data.slot);
+  const requested = [...symbols].filter(symbol =>
+    !pendingMarks.has(symbol) && fresh(symbol)?.source !== 'mid');
+  await Promise.allSettled(requested.map(async symbol => {
+    pendingMarks.add(symbol);
+    try {
+      const response = await fetch(api + '/v1/market/' + symbol + '/mark-price', {signal: AbortSignal.timeout(8000)});
+      if (!response.ok) return;
+      const data = await response.json();
+      record(symbol, data.markPrice?.price, 'mark', data.slot);
+    } finally {
+      pendingMarks.delete(symbol);
+    }
   }));
   updateMarkets();
 }
@@ -232,6 +199,7 @@ function chooseWallet() {
       for (const wallet of compatible) {
         const button = document.createElement('button');
         button.dataset.slot = 'button';
+        button.classList.add(...buttonVariants().split(' '));
         button.type = 'button';
         button.textContent = wallet.name;
         button.onclick = () => { choice = wallet; dialog.close(); };
@@ -499,24 +467,13 @@ function renderVault() {
       ? 'Deposits are paused while the basket is trading.'
       : !canDeposit ? 'This pool accepts deposits from invited wallets.' : '';
   const phase = vault.settled ? 3 : vault.open ? 1 : 0;
-  const timeline = ['Deposits', 'Trading', 'Settled', 'Withdrawals'].map((label, i) =>
-    `<li ${i === phase ? 'aria-current="step"' : ''} class="${i < phase ? 'complete' : ''}">${label}</li>`).join('');
   const gross = deposit * BigInt(10000 + vault.performance) / 10000n;
   const payout = gross - gross * BigInt(vault.fee) / 10000n;
-  target.innerHTML = `<div class="pool-detail-heading"><div><small>${vault.private ? 'Private pool' : 'Public pool'}</small><h2 id="vault-name"></h2></div><div class="pool-head-metrics"><span data-slot="badge" class="pool-stage ${stage.kind}">${stage.label}</span><p id="pnl" class="pool-performance pool-head-return"></p></div></div>
-  <ol class="round-timeline" aria-label="Round progress">${timeline}</ol>
-  <section class="pool-overview" aria-label="Pool allocation and deposits"><div id="vault-legs"></div><div class="pool-balances"><div><small>Pooled · Devnet SOL</small><strong id="vault-total"></strong></div><div><small>Your deposit · Devnet SOL</small><strong id="vault-share"></strong></div></div></section>
-  ${depositStatus ? `<p class="pool-notice">${depositStatus}</p>` : ''}<p id="terms"></p>
-  ${vault.entry ? '<div class="pool-positions"><h3>Paper positions</h3><p id="initial-balance"></p><ul id="entry-log"></ul></div>' : ''}
-  ${canDeposit || canWithdraw || canFundReserve ? `<form id="fund"><label>Amount in Devnet SOL<input data-slot="input" name="amount" type="number" placeholder="e.g. 0.5" min="0.000000001" step="0.000000001" required></label><div class="actions">${canDeposit ? '<button data-slot="button" value="1">Deposit</button>' : ''}${canWithdraw ? '<button data-slot="button" value="2">Withdraw</button>' : ''}${canFundReserve ? '<button data-slot="button" value="7">Fund payouts</button>' : ''}</div></form>` : ''}
-  ${vault.private && user?.equals(vault.manager) ? '<form id="invite-wallet"><label>Invite a wallet<input data-slot="input" name="wallet" placeholder="Solana wallet address" required></label><button data-slot="button">Allow wallet</button></form>' : ''}
-  <details class="pool-scenario"><summary>What if a market moves?</summary>
-  <div class="scenario-controls"><label>Market<select data-slot="select" id="scenario-market"></select></label><label>Price move <output id="scenario-move-value">0%</output><input data-slot="input" id="scenario-move" type="range" min="-25" max="25" step="0.5" value="0"></label></div>
-  <p class="scenario-result">Estimated basket impact <output id="scenario-impact" aria-live="polite"></output></p><p class="scenario-note">Assumes other prices stay flat. Before fees, funding, and liquidation.</p></details>
-  <section id="pool-chart" class="pool-chart"></section>
-  ${owner && !vault.settled ? `<section class="manager-panel"><h3>Manage pool</h3><p>${vault.open ? 'Edit the basket to rebalance, or settle to let depositors withdraw.' : 'Keep accepting deposits or start paper trading. Starting closes deposits.'}</p><div class="actions"><button data-slot="button" id="edit-basket" data-variant="outline">Edit basket</button><button data-slot="button" id="position" ${funding && vault.total === 0n ? 'disabled' : ''}>${vault.open ? 'Settle pool' : 'Start paper trading'}</button></div></section>` : ''}
-  ${redeemable ? '<button data-slot="button" id="redeem">Withdraw settlement</button><p id="payout"></p>' : ''}
-  ${owner && vault.total === 0n && vault.reserve > 0 ? '<button data-slot="button" id="sweep">Withdraw reserve and fees</button>' : ''}`;
+  renderView(target, <PoolDetails key={++detailsRender} vault={vault} stage={stage}
+    phase={phase} depositStatus={depositStatus} canDeposit={canDeposit}
+    canWithdraw={canWithdraw} canFundReserve={canFundReserve} owner={owner}
+    funding={funding} inviteAllowed={vault.private && user?.equals(vault.manager)}
+    redeemable={redeemable} />);
   $('terms').textContent = (vault.fee / 100) + '% withdrawal fee'
     + (vault.settled ? ' · Withdrawals available' : ' · ' + format(vault.reserve / 1e9) + ' Devnet SOL payout reserve');
   if ($('redeem')) {
@@ -754,6 +711,7 @@ function renderPicker() {
   for (const market of matching) {
     const item = document.createElement('button');
     item.dataset.slot = 'button';
+    item.classList.add(...buttonVariants().split(' '));
     item.type = 'button';
     const identity = document.createElement('span');
     const symbol = document.createElement('strong');
@@ -784,6 +742,7 @@ function renderBasket() {
     const item = document.createElement('li');
     const remove = document.createElement('button');
     remove.dataset.slot = 'button';
+    remove.classList.add(...buttonVariants().split(' '));
     remove.type = 'button';
     remove.textContent = symbol + ' ×';
     remove.setAttribute('aria-label', 'Remove ' + symbol);
@@ -797,7 +756,6 @@ function renderBasket() {
     item.append(remove);
     return item;
   }));
-  renderAllocationEditor();
   $('basket-list').replaceChildren(...[...basket].map(([symbol, side], index) => {
     const row = document.createElement('li');
     row.className = 'basket-item';
@@ -811,6 +769,7 @@ function renderBasket() {
     for (const [value, label] of [[1, 'Long'], [-1, 'Short']]) {
       const option = document.createElement('button');
       option.dataset.slot = 'button';
+      option.classList.add(...buttonVariants().split(' '));
       option.type = 'button';
       option.textContent = label;
       option.dataset.side = value;
@@ -864,7 +823,7 @@ function renderBasket() {
     row.append(name, direction, weight, estimate);
     return row;
   }));
-  updateBasketPreview();
+  renderAllocationEditor();
   renderPicker();
   syncBooks();
   updateMarkets();
@@ -953,15 +912,16 @@ function renderAllocationEditor() {
   hint.className = 'allocation-hint';
   hint.textContent = 'Drag the dividers or use the arrow keys to adjust the split.';
   if (symbols.length > 1) root.append(title, bar, hint);
+  const labels = $('basket-list').querySelectorAll('[data-allocation]');
+  const amounts = segments.map(segment => segment.querySelector('.allocation-segment-value'));
   function paint() {
     let cumulative = 0;
     symbols.forEach((symbol, index) => {
       const value = weights.get(symbol);
       segments[index].style.width = value + '%';
-      segments[index].querySelector('.allocation-segment-value').textContent = value + '%';
+      amounts[index].textContent = value + '%';
       cumulative += value;
-      const label = [...$('basket-list').querySelectorAll('[data-allocation]')].find(item => item.dataset.allocation === symbol);
-      if (label) label.textContent = value + '%';
+      labels[index].textContent = value + '%';
       if (handles[index]) {
         handles[index].style.left = cumulative + '%';
         handles[index].setAttribute('aria-valuemin', '1');
@@ -1098,6 +1058,7 @@ async function listVaults() {
         title.textContent = details.name;
         const action = document.createElement('button');
         action.dataset.slot = 'button';
+        action.classList.add(...buttonVariants().split(' '));
         action.type = 'button';
         action.textContent = stage.kind === 'funding' ? 'Join pool' : 'View pool';
         action.onclick = () => run(() => load(featuredPool));
@@ -1123,6 +1084,7 @@ async function listVaults() {
       stats.append(balance, rowReturn);
       const action = document.createElement('button');
       action.dataset.slot = 'button';
+      action.classList.add(...buttonVariants().split(' '));
       action.type = 'button';
       action.textContent = stage.kind === 'funding' ? 'Join pool' : 'View pool';
       action.setAttribute('aria-label', action.textContent + ' · ' + details.name);

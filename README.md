@@ -47,9 +47,9 @@ Allocations start evenly split and can be changed in whole percentages totaling 
 
 While deposits are open, the pool shows an indicative paper return using Phoenix prices. New baskets save the creation quotes when available. Existing baskets without saved prices preview from the first quote in the current session. Starting the round locks execution-side quotes and begins the return used for settlement.
 
-## Mainnet process
+## Mainnet release status
 
-Poolside's planned mainnet deposits and withdrawals use **USDC**. Phoenix converts USDC to its canonical collateral token through Ember and converts it back on withdrawal. Poolside's mainnet contract operates in the canonical token. Experimental atomic conversion builders are present, but the wallet experience and end-to-end Ember testing remain unfinished. [Phoenix collateral documentation](https://docs.phoenix.trade/sdk/collateral.md)
+The mainnet program includes vault creation, trading, settlement, and redemption. Poolside’s mainnet client code builds **USDC** deposits, funding refunds, and settlement claims. Ember converts between USDC and Phoenix’s collateral token in the same transaction as the vault action. The vault holds Phoenix collateral. The deployed site currently runs on devnet. Mainnet launch requires wallet integration, Phoenix trader activation, and verification of a full round through redemption. [Phoenix collateral documentation](https://docs.phoenix.trade/sdk/collateral.md)
 
 ### How a basket and its accounts fit together
 
@@ -59,9 +59,9 @@ Each participant uses their own wallet and has a separate Poolside receipt recor
 
 Each devnet basket entry has a leverage picker based on Phoenix market limits. The paper return uses the chosen leverage, with the demo settlement still capped at a 100% gain or loss. The mainnet contract multiplies each allocation by its chosen leverage, uses Phoenix’s mark price to round down to whole lots, and checks Phoenix’s leverage limit for that order size. Actual fills and later price moves can change the split. This sizing has not yet been tested against live Phoenix orders. Live rebalancing is not implemented in the mainnet contract.
 
-### USDC integration still needed
+### Who signs each transaction
 
-The current site only supports the devnet demo and cannot accept mainnet USDC. The experimental builders assemble the participant-signed conversion and vault instructions in one transaction. They still need integration with the wallet, verified Phoenix configuration and end-to-end testing, including failed conversions and Phoenix's withdrawal queue, before enabling real funds. Phoenix's full deposit and withdrawal helpers target a trader controlled by the signing authority, so they cannot simply be used as the pool flow: the pool's Phoenix authority is controlled by the program.
+Participants sign their own deposits, refunds, and claims. When the pool moves collateral into or out of Phoenix, the Poolside program signs for the vault’s trader using the vault authority. The local tests cover USDC deposits and funding refunds. Settlement claims and the full Phoenix withdrawal flow still need end-to-end testing.
 
 The [mainnet instruction guide](program/mainnet/README.md) documents the separate Pinocchio program and its transaction accounts. The intended flow is:
 
